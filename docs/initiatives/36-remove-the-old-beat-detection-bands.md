@@ -1,8 +1,9 @@
 ---
 type: refactor
-status: draft
+status: designed
 tags: [audio]
 updated: 2026-11-22
+docs: [CLAUDE.md, docs/SCREEN_CONFIGS.md]
 ---
 # Remove the old beat-detection bands
 
@@ -26,14 +27,27 @@ What uses the band detector today:
 
 _None._
 
+## Decisions
+
+- **Q1** Rewrite saved scripts on load, then remove the helpers. `LegacyValues`, which already migrates every load path (screen configs, `.current.json`, presets), rewrites `bass()` and `beat("bass")` to `kick()` inside binding condition and script strings, so `bass() > 0.7` loads as `kick() > 0.7` and saves that way next time. `bass()`, `snare()`, `hihat()`, `beat(name)` and `ScriptHelpers.beatStrength` are removed. Thresholds may need retuning by hand, since kick strength isn't band strength. What `snare()`/`hihat()` rewrite to is settled by Q2. Rejected: removing with no migration, which would leave every `bass()` trigger inert (a condition that never compiled has a null function and never fires: `ConditionParameter.java:75-80`, `EdgeTriggeredBinding.java:64`). Also rejected: keeping the names as aliases, which leaves two beat vocabularies.
+- **Q2.1** No. render-core's beat package detects kicks (`KickDetector`, 80–250 Hz band-pass, peak-picked dB rise), onset strength (`SpectralFlux`), tempo and beat phase; there is no snare or hi-hat onset (`.agents/skills/render-core/beat.md`, table at lines 105-108). `BeatDetector`'s per-band energy is the only snare/hi-hat signal today.
+- **Q2.2** Drop them. One beat model: `kick()` plus the tempo helpers (`bpm`, `beatPhase`, `beatPulse`, `beatRamp`, `beatSine`, `beatCount`, `beatConfidence`). Only claire, the two `config_20260815_*` configs, fun_randomness and `.current.json` use `snare()`/`hihat()`. Rejected: app-side snare/hi-hat detectors built from extra `KickDetector` instances on higher bands, which are unmeasured and kick-tuned (20 ms level, 10 dB rise, 100 ms refractory: `KickDetector.java:50,161`). If snare/hi-hat triggers are wanted later, the route is new onset classes in render-core, measured with its `beatEval` harness, as a separate initiative.
+- **Q2.3** Everything rewrites to `kick()`, the same rule as Q1: `bass()`, `snare()`, `hihat()` and `beat("…")` (any band name) all become `kick()` inside binding condition and script strings, through `LegacyValues`. The saved uses: claire's Trigger 4 `hihat() > 0.7` and fun_randomness's Trigger 3 `hihat() > 0.9` (both fire `Videos/Random`, kept rare by 10 s / 5 s cooldowns) become `kick() > 0.7` / `kick() > 0.9`. claire's continuous `snare()` binding on `Videos/Playback/Invert` becomes `kick()`, so it flickers on kicks rather than snares. The two `config_20260815_*` copies of claire migrate the same way. Rejected: tempo-locked guesses such as a backbeat from `beatCount() % 2` (the tracker doesn't know the downbeat: `ScriptHelpers.java:196-198`), and disabling those bindings.
+- **Q3** `Band` maps to `Kick`. `LegacyValues` rewrites a Beat Pulse `…/Source` value of `Band` to `Kick` and drops the stale `…/Band` picker key. The `BAND` source, its `Band` picker and `bandNames()` are removed from `BuiltInPackages.BeatPulse`. This is the same rule as Q1/Q2.3: band energy becomes the kick. No saved config uses `Band` today (the one Beat Pulse, on the video transform, uses `Beat`). Rejected: no migration, which would quietly fall back to the default `Beat` source and log a skipped-value warning.
+- **Q4** Remove beat presets entirely: the `beatpresets/` package (`BeatPreset`, `BeatPresetNode`, `BeatPresetStore`, `BeatPresetLibraryNode`), its mount on the Audio tab (`ActionTreeBuilder.java:170`), `JCthugha.beatPresetStore`, the `beatpresets/**` exclude in `app/build.gradle`, and their mentions in the docs. Nothing saved is lost, since `app/src/dist/beatpresets/` is empty. Rejected: repurposing them for the Beat Tracker settings, which are two machine-level dials (`Latency`, `Tempo`) already persisted to `[BeatTracker]` and kept out of screen configs.
+- **Q5** The FFT stays, at 4096. Only the `BeatDetector` sink goes (`freqProc.addSink(beatDetector)`), with its rebuild plumbing (`requestBeatDetectorReload`, `setOnBeatDetectorRebuilt`, `PendingBeatConfig`, `getBeatDetector`; `WavePhase.java:103-115`; `JCthugha.beatDetector`). The shared `FrequencyProcessor` keeps feeding the spectrum-family waves (`WavePhase.java:66`). `BeatTrackerSink` is a separate raw-sample capture sink and is untouched. The comment at `AudioPipeline.java:67-72` is reworded to justify 4096 by the spectrum waves' bass resolution (~11.7 Hz/bin). Rejected for this initiative: a smaller FFT for lower latency, which would coarsen the waves' low end.
+
 ## Open questions
 
-- **What happens to existing scripts that call `bass()`, `snare()`, `hihat()` or `beat(name)`?** Options: (a) remove the helpers, so those scripts fail to compile and the binding keeps its last-good function or reports the error; (b) keep the names as aliases onto tracker values (e.g. `bass()` → `kick()`); (c) rewrite the scripts in saved configs on load, through `LegacyValues`.
-- **Is there a tracker equivalent for `snare()` and `hihat()`?** `BeatTrackerSink` gives tempo, beat phase and kicks (`kick()`), but nothing for snare or hi-hat onsets. Accept losing them, or ask render-core for more onset classes first?
-- **What replaces the Beat Pulse `Band` source** in animations saved with it: fall back to `Kick`, or to `Beat`?
-- **Do beat presets go entirely**, along with the `beatpresets/` folder and the Audio tab's preset library, or do they become presets for the Beat Tracker settings (Latency, Tempo scale)?
-- **Does the FFT stay?** The spectrum waves still need `FrequencyProcessor`. Confirm that only the `BeatDetector` consumer goes, not the shared FFT pass.
+_None._
 
 ## Acceptance criteria
 
-_What must be true when this is done._
+- No `BeatDetector` is built or fed: `AudioPipeline` drops the sink and its rebuild plumbing, and `BeatDetectorConfig`, `BeatDetectorSettingsNode` (the Audio tab's "Beat Detector" section) and `JCthugha.beatDetector` are gone. The `[beats]` section is removed from the shipped `cthugha.ini`. The shared FFT (4096) still feeds the spectrum waves.
+- `bass()`, `snare()`, `hihat()`, `beat(name)` and `ScriptHelpers.beatStrength` no longer exist. The remaining beat helpers are `kick()` and the tempo helpers.
+- Loading any saved config, `.current.json` or older state rewrites those calls to `kick()` in binding conditions and scripts. For example, claire's `bass() > 0.7` triggers, `hihat() > 0.7` trigger and `snare()` Invert binding all load working, as `kick() > 0.7`, `kick() > 0.7` and `kick()`.
+- Beat Pulse has the sources Beat, Kick, Swell and Ramp. A saved `Band` source loads as `Kick`, and its stale `Band` key is dropped without a warning.
+- Saved values under the removed "Beat Detector" subtree load without skipped-value warnings (dropped by `LegacyValues`).
+- The beat debug HUD shows only the `BeatClock` rows (kick, pulse, confidence, bar position and BPM), with no band bars.
+- Beat presets are gone: the `beatpresets/` package, the Audio tab's preset library and the build exclude.
+- Unit tests cover the script rewrite (each of `bass()`, `snare()`, `hihat()`, `beat("…")`), the `Band` → `Kick` source migration and the dropped Beat Detector keys.
