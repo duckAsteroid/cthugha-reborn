@@ -45,6 +45,7 @@ Planned work for Cthugha Reborn: features, fixes, performance and tooling for th
 | 33 | [Choose the GPU and windowing platform, with native Wayland support](33-choose-the-gpu-and-windowing-platform-with-native-wayland-su.md) | feature | draft | — | 1 | — |
 | 34 | [Save animation stacks as named, reusable packages](34-save-animation-stacks-as-named-reusable-packages.md) | feature | draft | — | 0 | — |
 | 36 | [Remove the old beat-detection bands](36-remove-the-old-beat-detection-bands.md) | refactor | designed | ✅ ready | 0 | — |
+| 37 | [Music state in scripts: intensity, sections, drops and key](37-music-state-in-scripts-intensity-sections-drops-and-key.md) | feature | designed | ⛔ 36 | 0 | — |
 
 ### Dependencies
 
@@ -68,6 +69,7 @@ flowchart RL
   n33["✏️ 33 Choose the GPU and windowing platform, with native Wayland support"]
   n34["✏️ 34 Save animation stacks as named, reusable packages"]
   n36["🟢 36 Remove the old beat-detection bands"]
+  n37["📐 37 Music state in scripts: intensity, sections, drops and key"]
   n1["✅ <s>1 Size the internal render buffer from the display at a chosen resolution</s>"]
   n8["✅ <s>8 Make the flame simulation independent of display frame rate</s>"]
   n3["✅ <s>3 Update all dependencies to their latest releases</s>"]
@@ -81,6 +83,7 @@ flowchart RL
   n25 --> n3
   n30 --> n28
   n34 --> n20
+  n37 --> n36
   click n9 href "09-decouple-simulation-from-display-with-interpolated-presentat.md"
   click n10 href "10-make-primitive-parameter-values-safe-to-read-across-threads.md"
   click n12 href "12-global-animatable-transform-applied-to-the-whole-render.md"
@@ -99,6 +102,7 @@ flowchart RL
   click n33 href "33-choose-the-gpu-and-windowing-platform-with-native-wayland-su.md"
   click n34 href "34-save-animation-stacks-as-named-reusable-packages.md"
   click n36 href "36-remove-the-old-beat-detection-bands.md"
+  click n37 href "37-music-state-in-scripts-intensity-sections-drops-and-key.md"
   click n1 href "01-cap-the-internal-render-resolution-at-high-window-sizes.md"
   click n8 href "08-make-the-flame-simulation-independent-of-display-frame-rate.md"
   click n3 href "03-update-all-dependencies-to-their-latest-releases.md"
@@ -109,7 +113,7 @@ flowchart RL
 ### Themes
 
 - **agent-control** — Driving and documenting the app programmatically: parameter-tree docs, MCP, live content · 3 open, 0 closed or deferred
-- **audio** · 1 open, 0 closed or deferred
+- **audio** · 2 open, 0 closed or deferred
 - **remote-ui** — Work mostly in the React remote UI (:remote-ui) · 3 open, 0 closed or deferred
 - **render-core** — Fixes that land upstream in the render-core library, then get picked up here · 1 open, 5 closed or deferred
 - **smoothness** — Frame pacing and render-loop performance: stalls, dropped frames, per-frame cost · 2 open, 9 closed or deferred
