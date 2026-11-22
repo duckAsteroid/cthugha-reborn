@@ -214,7 +214,7 @@ DebugBeatsPhase → WorkPhase → [QrPhase if remote enabled]`.
 | `VideoPhase` | Stamps the current frame into renderTex every step (`BUFFER`/`BOTH`) | Blends the current frame onto the screen FBO (`OVERLAY`/`BOTH`) | (video selection lives on the "Videos" tab, not as a general action) |
 | `QuotePhase` | Bakes quote text (when `mode` is `BUFFER`/`BOTH`) | Renders quote overlay (when `mode` is `OVERLAY`/`BOTH`) | Show Quote, Toggle Quote Mode |
 | `NotifPhase` | — | Renders 3-second notification toast | — |
-| `DebugBeatsPhase` | — | Renders a beat-detector debug HUD (gated on the "Audio" tab's Debug Beats toggle) | — |
+| `DebugBeatsPhase` | — | Renders the beat-tracker and music-analysis debug HUD (gated on the "Audio" tab's Debug Beats toggle) | — |
 | `WorkPhase` | — | Renders a spinner + status label while background work is active | — |
 | `QrPhase` | — | Renders QR code overlay | — |
 
@@ -550,7 +550,7 @@ CthughaWindow
         ├── VideoPhase              (owns TextureBakeRenderer + videoTex + a virtual FFmpeg decode thread)
         ├── QuotePhase              (owns 2 StringRenderers + text FBO + TextureBakeRenderer)
         ├── NotifPhase              (owns 1 StringRenderer)
-        ├── DebugBeatsPhase         (owns 1 StringRenderer)
+        ├── DebugBeatsPhase         (owns 4 StringRenderers: labels + values for the tracker and music sections)
         ├── WorkPhase               (owns 2 StringRenderers; added by CthughaWindow,
         │                            not JCthugha.createPhases())
         └── QrPhase (optional)     (owns QrOverlay)

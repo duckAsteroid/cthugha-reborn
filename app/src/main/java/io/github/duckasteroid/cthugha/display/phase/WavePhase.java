@@ -11,6 +11,7 @@ import io.github.duckasteroid.cthugha.JCthugha;
 import io.github.duckasteroid.cthugha.display.AudioPipeline;
 import io.github.duckasteroid.cthugha.display.BeatClock;
 import io.github.duckasteroid.cthugha.display.BeatTrackerSettingsNode;
+import io.github.duckasteroid.cthugha.display.MusicClock;
 import io.github.duckasteroid.cthugha.display.wave.OscilloscopeModel;
 import io.github.duckasteroid.cthugha.display.wave.RadialClockAnalyser;
 import io.github.duckasteroid.cthugha.display.wave.RadialClockModel;
@@ -105,6 +106,7 @@ public class WavePhase implements RenderPhase {
         tracker.setLatency(trackerSettings.latency());
         trackerSettings.setOnChanged(() -> tracker.setLatency(trackerSettings.latency()));
         cthugha.beatClock = new BeatClock(BeatClock.of(tracker), trackerSettings::tempoScale);
+        cthugha.musicClock = new MusicClock(MusicClock.of(audioPipeline.getMusic()), cthugha.beatClock);
 
         cthugha.audioSource.setOnSourceSelected(name -> {
             if (audioPipeline.selectSource(name)) {

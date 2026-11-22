@@ -23,7 +23,7 @@ class AnimationPackagesTest {
 
     @AfterEach
     void clearBeatContext() {
-        ScriptHelpers.setContext(null, null);
+        ScriptHelpers.setContext(null, null, null);
     }
 
     /** Runs {@code pkg} for {@code seconds} at {@code hz} frames per second; returns the last frame's offsets. */
@@ -168,7 +168,7 @@ class AnimationPackagesTest {
 
     /** Beat Pulse's zoom at {@code source} against a tracker reporting {@code tracker}. */
     private static double beatPulseZoom(BeatPulse.Source source, Fixed tracker) {
-        ScriptHelpers.setContext(new BeatClock(tracker, () -> BeatClock.TempoScale.NORMAL), new Random(1));
+        ScriptHelpers.setContext(new BeatClock(tracker, () -> BeatClock.TempoScale.NORMAL), null, new Random(1));
         BeatPulse pulse = (BeatPulse) AnimationType.BEAT_PULSE.newInstance("p");
         pulse.strength.setValue(1.0);
         pulse.source.setEnumeration(source);

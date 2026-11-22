@@ -4,6 +4,7 @@ package io.github.duckasteroid.cthugha;
 import io.github.duckasteroid.cthugha.binding.BindingSystem;
 import io.github.duckasteroid.cthugha.config.Config;
 import io.github.duckasteroid.cthugha.display.AudioSourceNode;
+import io.github.duckasteroid.cthugha.display.MusicClock;
 import io.github.duckasteroid.cthugha.display.BeatClock;
 import io.github.duckasteroid.cthugha.display.phase.DebugBeatsPhase;
 import io.github.duckasteroid.cthugha.display.phase.FlashPhase;
@@ -102,6 +103,11 @@ public class JCthugha extends ParamNode implements Closeable {
 	 * pipeline is initialised: the live tempo, beat phase and kick drum, read by binding scripts
 	 * via {@link io.github.duckasteroid.cthugha.binding.ScriptHelpers#setContext}. */
 	public volatile BeatClock beatClock;
+
+	/** Set by {@link io.github.duckasteroid.cthugha.display.phase.WavePhase} alongside {@link
+	 * #beatClock}: the music analysis (intensity, key, sections, events) behind {@code music.} in
+	 * binding scripts. Ticked each frame before the bindings. */
+	public volatile MusicClock musicClock;
 
 	public MapFileReader reader;
 
@@ -224,6 +230,8 @@ public class JCthugha extends ParamNode implements Closeable {
 		final Instant start = Instant.now();
 		try {
 			frameRate.ping();
+			MusicClock music = musicClock;
+			if (music != null) music.tick();
 			bindings.tick();
 		} catch (Throwable t) {
 			LOG.error("Processing main loop", t);

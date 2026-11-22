@@ -8,6 +8,7 @@ import com.asteroid.duck.opengl.util.audio.LineAcquirer;
 import com.asteroid.duck.opengl.util.audio.PboAudioSink;
 import com.asteroid.duck.opengl.util.audio.analysis.FrequencyProcessor;
 import com.asteroid.duck.opengl.util.audio.beat.BeatTrackerSink;
+import com.asteroid.duck.opengl.util.audio.music.MusicStateSink;
 import com.asteroid.duck.opengl.util.audio.simulated.SimulatedSources;
 import com.asteroid.duck.opengl.util.wave.AudioWave;
 import io.github.duckasteroid.cthugha.config.Config;
@@ -40,6 +41,8 @@ public class AudioPipeline {
     private FrequencyProcessor freqProc;
     /** Tempo, predicted beat phase and kick drum; analyses on the capture thread. */
     private BeatTrackerSink beatTracker;
+    /** Intensity, structure, key and mood, with its tempo from {@link #beatTracker}; analyses on the capture thread. */
+    private MusicStateSink music;
     private AudioReader audioReader;
     private Thread audioThread;
     private int restartCount = 0;
@@ -53,6 +56,7 @@ public class AudioPipeline {
         // ~21ms to ~85ms of FFT window latency (still tight enough to feel responsive).
         freqProc = new FrequencyProcessor(4096, 128, 48_000f, 20f, 20_000f, -80f, 0f);
         beatTracker = new BeatTrackerSink(freqProc.getSampleRate());
+        music = new MusicStateSink(freqProc.getSampleRate(), beatTracker);
 
         // Always-available fallback so capture works even with no usable hardware line.
         audioSources.add(SimulatedSources.middleC(ctx.getClock()));
@@ -64,7 +68,7 @@ public class AudioPipeline {
             selectPreferredSource("pipewire");
         }
 
-        audioReader = new AudioReader(List.of(pboSink, freqProc, beatTracker));
+        audioReader = new AudioReader(List.of(pboSink, freqProc, beatTracker, music));
         startAudioThread();
         audioReader.setLine(audioSources.list().get(selectedIndex));
     }
@@ -97,7 +101,7 @@ public class AudioPipeline {
         }
 
         AudioDataSource current = audioSources.list().get(selectedIndex);
-        audioReader = new AudioReader(List.of(pboSink, freqProc, beatTracker));
+        audioReader = new AudioReader(List.of(pboSink, freqProc, beatTracker, music));
         startAudioThread();
         audioReader.setLine(current);
     }
@@ -123,6 +127,8 @@ public class AudioPipeline {
     public FrequencyProcessor getFreqProc() { return freqProc; }
 
     public BeatTrackerSink getBeatTracker() { return beatTracker; }
+
+    public MusicStateSink getMusic() { return music; }
 
     public String getSelectedSourceName() {
         return audioSources.list().get(selectedIndex).getName();

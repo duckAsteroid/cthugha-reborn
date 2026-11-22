@@ -1,6 +1,7 @@
 package io.github.duckasteroid.cthugha.binding;
 
 import io.github.duckasteroid.cthugha.display.BeatClock;
+import io.github.duckasteroid.cthugha.display.MusicClock;
 
 import java.util.Map;
 import java.util.Random;
@@ -27,6 +28,7 @@ import java.util.Random;
  *   beatRamp(beats)  — ramp 0→1 over every `beats` beats, e.g. beatRamp(4) once per bar
  *   beatSine(beats)  — cosine wave 1→0→1 over every `beats` beats, 1 on the beat
  *   kick()           — last kick drum's strength [0,1], decaying over ~150 ms
+ *   music.*          — music analysis: levels, key, sections and events (see {@link MusicHelpers})
  *   random()         — uniform random double in [0,1)
  *   random(min,max)  — uniform random double in [min,max)
  *   range(min,max,value) — remaps value from [0,1] into [min,max], e.g. range(0.2,0.5,sine(0.05))
@@ -58,15 +60,19 @@ public abstract class ScriptHelpers {
     /** Key/value state shared across every binding in the owning system. */
     protected ScriptState global = new ScriptState(Map.of());
 
+    /** The music analysis: intensity, key, sections and structural events. */
+    protected final MusicHelpers music = MusicHelpers.INSTANCE;
+
     private static volatile BeatClock beatClock;
     private static volatile Random random;
 
     /**
-     * Sets the shared beat clock and random source every compiled script reads from. Called once
-     * at setup (not per script) since there is one of each per running app.
+     * Sets the shared beat clock, music clock and random source every compiled script reads from.
+     * Called once at setup (not per script) since there is one of each per running app.
      */
-    public static void setContext(BeatClock clock, Random rng) {
+    public static void setContext(BeatClock clock, MusicClock musicClock, Random rng) {
         beatClock = clock;
+        MusicHelpers.setClock(musicClock);
         random = rng;
     }
 
