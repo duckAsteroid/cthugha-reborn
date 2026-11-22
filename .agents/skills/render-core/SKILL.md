@@ -1,10 +1,10 @@
 ---
 name: render-core
-description: "Reference documentation for the Java library `io.github.duckasteroid:render-core` (Maven, resolved version 1.1.0). Use this skill when writing, reviewing, or debugging code that depends on it. Reference for the io.github.duckasteroid:render-core library, including lifecycle, shaders, geometry, audio visualisation (waveform, spectrum analyser), beat/tempo/kick detection, and key input."
+description: "Reference documentation for the Java library `io.github.duckasteroid:render-core` (Maven, resolved version 1.2.0-RC1). Use this skill when writing, reviewing, or debugging code that depends on it. Reference for the io.github.duckasteroid:render-core library, including lifecycle, shaders, geometry, audio visualisation (waveform, spectrum analyser), beat/tempo/kick detection, music structure/key/mood analysis, and key input."
 metadata:
   group: io.github.duckasteroid
   artifact: render-core
-  version: 1.1.0
+  version: 1.2.0-RC1
   sources: assets/sources/
 ---
 
@@ -132,7 +132,10 @@ ctx.captureNextFrame(Path.of("captures/frame.png"));   // parent dirs are create
   `volatile` field and consumed on the render thread.
 - Only the most recently requested path is captured if multiple calls arrive in the same frame.
 - Pixel read (`glReadPixels`) happens on the GL thread immediately after rendering completes;
-  the vertical flip and PNG write are offloaded to a virtual thread to avoid frame hitches.
+  the PNG is encoded off the GL thread, written to a temporary file, flushed to disk and
+  atomically renamed into place, so the path only ever holds a complete image.
+- The JVM won't exit with a screenshot half-written: `dispose()` and a shutdown hook (which
+  also covers `System.exit`) wait for pending writes.
 - Uses `glfwGetFramebufferSize` for dimensions, so the output is correct on HiDPI displays.
 
 ---
@@ -180,6 +183,7 @@ The `SHIFT+PRINT_SCREEN` → recording binding is likewise wired in `Main.regist
 | Key input, cross-thread actions, colours | [input.md](input.md) |
 | Audio capture, FFT analysis, spectrum rendering | [audio.md](audio.md) |
 | Beat, tempo and kick drum detection | [beat.md](beat.md) |
+| Intensity, structure (breakdown/build-up/drop), key and mood | [music.md](music.md) |
 
 ---
 
