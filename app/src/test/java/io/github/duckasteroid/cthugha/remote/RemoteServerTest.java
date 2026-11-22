@@ -582,7 +582,7 @@ class RemoteServerTest {
     @Test
     void multipleTriggersCanTargetTheSameNode() throws Exception {
         send("POST", "/api/v1/params/Ping/triggers", "{\"condition\":\"true\"}");
-        send("POST", "/api/v1/params/Ping/triggers", "{\"condition\":\"bass() > 0.7\"}");
+        send("POST", "/api/v1/params/Ping/triggers", "{\"condition\":\"kick() > 0.7\"}");
 
         HttpResponse<String> resp = get("/api/v1/params/Ping");
         JsonNode triggers = mapper.readTree(resp.body()).get("triggers");

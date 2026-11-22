@@ -126,7 +126,6 @@ distributions {
 			exclude '*.log'
 			exclude 'screenshot-*.png'
 			exclude 'configs/**'
-			exclude 'beatpresets/**'
 			exclude 'state.ini'
 			exclude 'state-*.ini'
 			exclude 'tabs/Spiral/**'

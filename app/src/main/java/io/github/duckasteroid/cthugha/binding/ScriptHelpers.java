@@ -1,13 +1,12 @@
 package io.github.duckasteroid.cthugha.binding;
 
-import com.asteroid.duck.opengl.util.audio.analysis.BeatDetector;
 import io.github.duckasteroid.cthugha.display.BeatClock;
 
 import java.util.Map;
 import java.util.Random;
 
 /**
- * Shared base for Janino-compiled scripts: the elapsed-time field, wave helpers, beat-strength
+ * Shared base for Janino-compiled scripts: the elapsed-time field, wave helpers, beat and tempo
  * helpers, random helpers, and script-local/global state used by both numeric
  * ({@link AnimScript}) and boolean ({@link ConditionScript}) scripts.
  *
@@ -20,8 +19,6 @@ import java.util.Random;
  *   tri(hz)          — triangle wave 0→1→0 at hz
  *   pulse(hz,duty)   — square wave; duty in [0,1], e.g. 0.5 = 50%
  *   phase(hz)        — raw angular phase (radians) at hz; use with Math.sin/cos
- *   bass()/snare()/hihat() — beat strength [0,1] for the standard drum-machine bands
- *   beat(name)       — beat strength [0,1] for any named band; 0 if unknown/unavailable
  *   bpm()            — tracked tempo in BPM; 0 until locked on (~3 s)
  *   beatConfidence() — confidence [0,1] in the tempo; 0 after silence
  *   beatPhase()      — position in the beat: 0 on the beat, rising to 1 just before the next
@@ -61,16 +58,14 @@ public abstract class ScriptHelpers {
     /** Key/value state shared across every binding in the owning system. */
     protected ScriptState global = new ScriptState(Map.of());
 
-    private static volatile BeatDetector beatDetector;
     private static volatile BeatClock beatClock;
     private static volatile Random random;
 
     /**
-     * Sets the shared beat detector, beat clock and random source every compiled script reads
-     * from. Called once per frame setup (not per script) since there is one of each per running app.
+     * Sets the shared beat clock and random source every compiled script reads from. Called once
+     * at setup (not per script) since there is one of each per running app.
      */
-    public static void setContext(BeatDetector bd, BeatClock clock, Random rng) {
-        beatDetector = bd;
+    public static void setContext(BeatClock clock, Random rng) {
         beatClock = clock;
         random = rng;
     }
@@ -124,50 +119,11 @@ public abstract class ScriptHelpers {
     }
 
     /**
-     * Beat strength in [0,1] for the named frequency band (e.g. "bass", "snare", "hihat", or any
-     * custom band the app registers). Returns 0.0 if beat detection isn't ready yet or the band
-     * name is unknown, rather than throwing — a typo shouldn't break the whole script.
-     */
-    protected double beat(String band) {
-        return beatStrength(band);
-    }
-
-    /**
-     * As {@link #beat(String)}, for code outside binding scripts (e.g. the Beat Pulse animation
-     * package): the strength in [0,1] of the named band on the shared beat detector, or 0.0 if
-     * detection isn't ready or the band is unknown.
-     */
-    public static double beatStrength(String band) {
-        BeatDetector bd = beatDetector;
-        if (bd == null) return 0.0;
-        try {
-            return bd.getBeatStrength(band);
-        } catch (IllegalArgumentException e) {
-            return 0.0;
-        }
-    }
-
-    /**
      * The shared beat clock, for code outside binding scripts (e.g. the Beat Pulse animation
      * package); {@code null} until audio is up.
      */
     public static BeatClock sharedBeatClock() {
         return beatClock;
-    }
-
-    /** Beat strength [0,1] for the "bass" band (kick drum, sub-bass). */
-    protected double bass() {
-        return beat("bass");
-    }
-
-    /** Beat strength [0,1] for the "snare" band (snare, clap, attack transients). */
-    protected double snare() {
-        return beat("snare");
-    }
-
-    /** Beat strength [0,1] for the "hihat" band (hi-hat, cymbals, shimmer). */
-    protected double hihat() {
-        return beat("hihat");
     }
 
     /** Tracked tempo in BPM, or 0.0 until the tracker has locked on (or after silence). */

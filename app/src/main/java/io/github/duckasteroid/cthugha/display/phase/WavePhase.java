@@ -8,7 +8,6 @@ import com.asteroid.duck.opengl.util.wave.RadialSpectrumAnalyser;
 import com.asteroid.duck.opengl.util.wave.RadialWave;
 import com.asteroid.duck.opengl.util.wave.SpectrumAnalyser;
 import io.github.duckasteroid.cthugha.JCthugha;
-import io.github.duckasteroid.cthugha.binding.ScriptHelpers;
 import io.github.duckasteroid.cthugha.display.AudioPipeline;
 import io.github.duckasteroid.cthugha.display.BeatClock;
 import io.github.duckasteroid.cthugha.display.BeatTrackerSettingsNode;
@@ -100,21 +99,12 @@ public class WavePhase implements RenderPhase {
 
         audioPipeline = new AudioPipeline();
         audioPipeline.init(ctx);
-        cthugha.beatDetector = audioPipeline.getBeatDetector();
-        audioPipeline.setOnBeatDetectorRebuilt(bd -> {
-            cthugha.beatDetector = bd;
-            ScriptHelpers.setContext(bd, cthugha.beatClock, cthugha.rng);
-        });
 
         BeatTrackerSettingsNode trackerSettings = cthugha.audioSource.beatTrackerSettings;
         BeatTrackerSink tracker = audioPipeline.getBeatTracker();
         tracker.setLatency(trackerSettings.latency());
         trackerSettings.setOnChanged(() -> tracker.setLatency(trackerSettings.latency()));
         cthugha.beatClock = new BeatClock(BeatClock.of(tracker), trackerSettings::tempoScale);
-        cthugha.audioSource.beatDetectorSettings.setOnChanged(() ->
-            audioPipeline.requestBeatDetectorReload(
-                cthugha.audioSource.beatDetectorSettings.getBands(),
-                cthugha.audioSource.beatDetectorSettings.getTuning()));
 
         cthugha.audioSource.setOnSourceSelected(name -> {
             if (audioPipeline.selectSource(name)) {

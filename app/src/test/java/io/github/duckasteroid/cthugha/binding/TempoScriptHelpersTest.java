@@ -28,7 +28,7 @@ class TempoScriptHelpersTest {
 
     @AfterEach
     void clearContext() {
-        ScriptHelpers.setContext(null, null, null);
+        ScriptHelpers.setContext(null, null);
     }
 
     private static double evaluate(String script) {
@@ -40,7 +40,7 @@ class TempoScriptHelpersTest {
     }
 
     private static void tracker(Fixed source) {
-        ScriptHelpers.setContext(null, new BeatClock(source, () -> BeatClock.TempoScale.NORMAL), new Random(1));
+        ScriptHelpers.setContext(new BeatClock(source, () -> BeatClock.TempoScale.NORMAL), new Random(1));
     }
 
     @Test

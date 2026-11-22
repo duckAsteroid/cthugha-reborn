@@ -10,14 +10,14 @@ import java.util.Map;
 /**
  * A {@link StringValue} that Janino-compiles its content into a {@link BooleanTimeFunction} each
  * time it is set. Mirrors {@link ScriptParameter}, but for boolean edge-triggered conditions
- * (e.g. {@code "bass() > 0.7"}) instead of numeric expressions.
+ * (e.g. {@code "kick() > 0.7"}) instead of numeric expressions.
  *
  * <p>The script content is treated as an expression wrapped in:
  * <pre>
  *   public boolean test() { return (&lt;expression&gt;); }
  * </pre>
  * {@code import static java.lang.Math.*} is in scope, and every helper on {@link ScriptHelpers}
- * ({@code bass()}, {@code random()}, {@code sine(hz)}, {@code state}/{@code global}, etc.) is
+ * ({@code kick()}, {@code random()}, {@code sine(hz)}, {@code state}/{@code global}, etc.) is
  * available.</p>
  *
  * <p>On compile failure the previous {@link BooleanTimeFunction} continues to run; only {@link

@@ -71,7 +71,7 @@ export function BindingCreatorPanel({
         onChange={(e) => setDraftValue(e.target.value)}
         rows={2}
         spellCheck={false}
-        placeholder={draftKind === 'animation' ? 'e.g. sine(0.05)' : 'e.g. bass() > 0.7'}
+        placeholder={draftKind === 'animation' ? 'e.g. sine(0.05)' : 'e.g. kick() > 0.7'}
         autoFocus
         className="w-full bg-neutral-800 rounded px-2 py-1.5 text-sm font-mono text-neutral-200 placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-phosphor resize-y border border-neutral-600"
       />

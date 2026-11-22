@@ -1,6 +1,5 @@
 package io.github.duckasteroid.cthugha.screenconfig;
 
-import io.github.duckasteroid.cthugha.display.BeatDetectorConfig;
 import io.github.duckasteroid.cthugha.params.DynamicChildList.ChildSpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,18 +10,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * Rewrites values saved under parameters that have since been renamed and re-scaled, so screen
- * configs, the auto-saved session and beat presets written by older versions still load with
- * the same effect. Applied by {@link ScreenConfigParams#apply} before anything is recreated or
- * set.
+ * Rewrites values saved under parameters that have since been renamed, re-scaled or removed, so
+ * screen configs and the auto-saved session written by older versions still load with the same
+ * effect. Applied by {@link ScreenConfigParams#apply} before anything is recreated or set.
  *
  * <ul>
- *   <li>The beat detector's per-frame {@code Decay} (fall per update, tuned at 60 fps) became
- *       {@code Decay Time} in seconds ({@link BeatDetectorConfig#decaySecondsFromPerFrame}).
- *       A preset stores it as {@code Decay}, relative to the Beat Detector node; a screen config
- *       as {@code …/Beat Detector/Decay}.</li>
+ *   <li>Band beat detection: binding scripts calling {@code bass()}, {@code snare()},
+ *       {@code hihat()} or {@code beat("…")} are rewritten to {@code kick()}, in saved
+ *       {@code condition}/{@code script} values and in the dynamic-children specs; a Beat Pulse
+ *       {@code Source} of {@code Band} becomes {@code Kick}; and values under the removed
+ *       {@code Beat Detector} settings and a Beat Pulse's {@code Band} picker are dropped.</li>
  *   <li>Transforms ({@code TransformParams}): the wave models' {@code transform} became
  *       {@code Transform}; {@code Scale} became {@code Stretch}; {@code Rotation center point}
  *       became {@code Pivot}; {@code Rotation in radians} became {@code Rotation}, in degrees.
@@ -35,8 +35,12 @@ import java.util.Set;
 final class LegacyValues {
 
     private static final Logger LOG = LoggerFactory.getLogger(LegacyValues.class);
-    private static final String OLD_DECAY = "Decay";
-    private static final String NEW_DECAY = "Decay Time";
+    /** A bare band helper call (not a method on some other object), e.g. {@code bass()} or {@code beat("snare")}. */
+    private static final Pattern BAND_CALL = Pattern.compile(
+            "(?<![\\w.])(?:(?:bass|snare|hihat)\\s*\\(\\s*\\)|beat\\s*\\(\\s*\"[^\"]*\"\\s*\\))");
+    private static final Set<String> SCRIPT_FIELDS = Set.of("condition", "script");
+    private static final String BEAT_DETECTOR = "Beat Detector";
+    private static final String BEAT_PULSE = "Beat Pulse";
 
     private static final String OLD_TRANSFORM = "transform";
     private static final String TRANSFORM = "Transform";
@@ -69,20 +73,22 @@ final class LegacyValues {
             if (path.endsWith("/target") && value instanceof String target) {
                 value = migratePath(target);
             }
-            if (isLegacyDecay(path) && value instanceof Number perFrame) {
-                String decayPath = path.substring(0, path.length() - OLD_DECAY.length()) + NEW_DECAY;
-                if (values.containsKey(decayPath)) continue;
-                double seconds = BeatDetectorConfig.decaySecondsFromPerFrame(perFrame.doubleValue());
-                LOG.info("Saved '{}' = {} per frame applied as '{}' = {} s", path, perFrame, decayPath, seconds);
-                newPath = decayPath;
-                value = seconds;
+            if (isRemovedBeatValue(path)) {
+                changed = true;
+                continue;
+            }
+            if (isScriptKey(path) && value instanceof String script) {
+                value = migrateScript(script);
+            }
+            if (isBeatPulseChild(path, "Source") && "Band".equals(value)) {
+                value = "Kick";
             }
             if (!newPath.equals(path) && values.containsKey(newPath)) continue; // the new value wins
             changed |= !newPath.equals(path) || !Objects.equals(value, e.getValue());
             migrated.put(newPath, value);
         }
         if (!changed) return values;
-        LOG.info("Converted saved values from older parameter names (transforms, beat decay)");
+        LOG.info("Converted saved values from older parameter names (transforms, band beat detection)");
         return migrated;
     }
 
@@ -95,6 +101,7 @@ final class LegacyValues {
             for (ChildSpec spec : e.getValue()) {
                 Map<String, String> fields = new LinkedHashMap<>(spec.fields());
                 fields.computeIfPresent("target", (k, target) -> migratePath(target));
+                for (String field : SCRIPT_FIELDS) fields.computeIfPresent(field, (k, script) -> migrateScript(script));
                 ChildSpec next = new ChildSpec(migrateName(spec.name()), spec.type(), fields);
                 changed |= !next.equals(spec);
                 specs.add(next);
@@ -102,6 +109,11 @@ final class LegacyValues {
             migrated.put(e.getKey(), specs);
         }
         return changed ? migrated : dynamicChildren;
+    }
+
+    /** {@code script} with every bare band helper call ({@code bass()}, {@code beat("snare")}, …) replaced by {@code kick()}. */
+    static String migrateScript(String script) {
+        return BAND_CALL.matcher(script).replaceAll("kick()");
     }
 
     /** A {@code /}-separated parameter path with renamed transform segments rewritten. */
@@ -139,7 +151,21 @@ final class LegacyValues {
         return path.endsWith("/" + OLD_ROTATION) || path.equals(OLD_ROTATION);
     }
 
-    private static boolean isLegacyDecay(String path) {
-        return path.equals(OLD_DECAY) || path.endsWith("Beat Detector/" + OLD_DECAY);
+    private static boolean isScriptKey(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 && SCRIPT_FIELDS.contains(path.substring(slash + 1));
+    }
+
+    /** A value under the removed Beat Detector settings, or a Beat Pulse's removed Band picker. */
+    private static boolean isRemovedBeatValue(String path) {
+        return path.startsWith(BEAT_DETECTOR + "/") || path.contains("/" + BEAT_DETECTOR + "/")
+                || isBeatPulseChild(path, "Band");
+    }
+
+    /** {@code …/Beat Pulse N/<child>}: a leaf of a Beat Pulse animation package. */
+    private static boolean isBeatPulseChild(String path, String child) {
+        String[] segments = path.split("/");
+        int n = segments.length;
+        return n >= 2 && segments[n - 1].equals(child) && segments[n - 2].startsWith(BEAT_PULSE);
     }
 }

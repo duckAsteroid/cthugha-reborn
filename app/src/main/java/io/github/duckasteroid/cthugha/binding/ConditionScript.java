@@ -1,7 +1,7 @@
 package io.github.duckasteroid.cthugha.binding;
 
 /**
- * Base class for Janino-compiled boolean condition scripts (e.g. {@code "bass() > 0.7"}), used
+ * Base class for Janino-compiled boolean condition scripts (e.g. {@code "kick() > 0.7"}), used
  * by {@link BindingMode#EDGE_TRIGGERED} bindings.
  *
  * <p>Subclasses implement {@link #test()} and may freely use the helpers inherited from

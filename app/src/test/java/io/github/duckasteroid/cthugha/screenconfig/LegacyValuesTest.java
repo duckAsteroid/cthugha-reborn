@@ -14,27 +14,72 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class LegacyValuesTest {
 
     @Test
-    void convertsAScreenConfigsPerFrameBeatDecayToSeconds() {
+    void rewritesEveryBandHelperToKick() {
+        assertEquals("kick() > 0.7", LegacyValues.migrateScript("bass() > 0.7"));
+        assertEquals("kick()", LegacyValues.migrateScript("snare()"));
+        assertEquals("kick() > 0.9", LegacyValues.migrateScript("hihat() > 0.9"));
+        assertEquals("kick() > 0.5", LegacyValues.migrateScript("beat(\"bass\") > 0.5"));
+        assertEquals("kick() + kick()", LegacyValues.migrateScript("bass () + beat( \"custom\" )"));
+    }
+
+    @Test
+    void leavesOtherCallsAlone() {
+        for (String script : List.of("kick() > 0.7", "beatPulse()", "beatPhase() < 0.1",
+                "music.bassLevel() > 0.6", "state.get(\"bass\", 0.0)", "mybass()")) {
+            assertEquals(script, LegacyValues.migrateScript(script));
+        }
+    }
+
+    @Test
+    void rewritesSavedConditionsAndScripts() {
         Map<String, Object> saved = new LinkedHashMap<>();
-        saved.put("Audio/Beat Detector/Threshold", 1.4);
-        saved.put("Audio/Beat Detector/Decay", 1.0 / 60);
+        saved.put("Bindings/Trigger 4/condition", "hihat() > 0.7");
+        saved.put("Bindings/Trigger 4/target", "Videos/Random");
+        saved.put("Bindings/Videos›Playback›Invert/script", "snare()");
         Map<String, Object> migrated = LegacyValues.migrate(saved);
-        assertEquals(Map.of("Audio/Beat Detector/Threshold", 1.4, "Audio/Beat Detector/Decay Time", 1.0),
-                migrated);
+        assertEquals("kick() > 0.7", migrated.get("Bindings/Trigger 4/condition"));
+        assertEquals("Videos/Random", migrated.get("Bindings/Trigger 4/target"));
+        assertEquals("kick()", migrated.get("Bindings/Videos›Playback›Invert/script"));
     }
 
     @Test
-    void convertsABeatPresetsRelativeDecay() {
-        assertEquals(Map.of("Decay Time", 1.0 / (0.156 * 60)), LegacyValues.migrate(Map.of("Decay", 0.156)));
+    void rewritesScriptsInDynamicChildSpecs() {
+        Map<String, List<DynamicChildList.ChildSpec>> saved = Map.of("Bindings", List.of(
+                new DynamicChildList.ChildSpec("Trigger 1", "EDGE_TRIGGERED",
+                        Map.of("condition", "bass() > 0.6", "target", "Images/Random")),
+                new DynamicChildList.ChildSpec("Videos›Playback›Invert", "CONTINUOUS",
+                        Map.of("script", "snare()", "target", "Videos/Playback/Invert"))));
+        List<DynamicChildList.ChildSpec> migrated = LegacyValues.migrateDynamicChildren(saved).get("Bindings");
+        assertEquals("kick() > 0.6", migrated.get(0).fields().get("condition"));
+        assertEquals("kick()", migrated.get(1).fields().get("script"));
     }
 
     @Test
-    void leavesCurrentValuesAndOtherDecaysAlone() {
-        Map<String, Object> current = Map.of("Audio/Beat Detector/Decay Time", 0.5, "Wave/Thing/Decay", 0.3);
+    void beatPulseBandSourceBecomesKickAndItsBandPickerIsDropped() {
+        Map<String, Object> saved = new LinkedHashMap<>();
+        String pulse = "Videos/Playback/Transform/Animations/Beat Pulse 1/";
+        saved.put(pulse + "Source", "Band");
+        saved.put(pulse + "Band", "bass");
+        saved.put(pulse + "Strength", 0.3);
+        assertEquals(Map.of(pulse + "Source", "Kick", pulse + "Strength", 0.3), LegacyValues.migrate(saved));
+    }
+
+    @Test
+    void otherBeatPulseSourcesAndOtherBandsAreLeftAlone() {
+        Map<String, Object> current = Map.of(
+                "Videos/Playback/Transform/Animations/Beat Pulse 1/Source", "Beat",
+                "Wave/Spectrum 1/Band", "low");
         assertSame(current, LegacyValues.migrate(current));
-        // A value already saved under the new name wins over a leftover old one.
-        Map<String, Object> both = Map.of("Decay", 0.156, "Decay Time", 2.0);
-        assertEquals(2.0, LegacyValues.migrate(both).get("Decay Time"));
+    }
+
+    @Test
+    void dropsValuesUnderTheRemovedBeatDetector() {
+        Map<String, Object> saved = new LinkedHashMap<>();
+        saved.put("Audio/Beat Detector/Bass/Min Hz", 20);
+        saved.put("Audio/Beat Detector/Threshold", 1.4);
+        saved.put("Audio/Beat Detector/Decay Time", 0.1);
+        saved.put("Audio/Beat Tracker/Latency", 0.05);
+        assertEquals(Map.of("Audio/Beat Tracker/Latency", 0.05), LegacyValues.migrate(saved));
     }
 
     @Test

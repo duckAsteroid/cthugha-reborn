@@ -44,8 +44,7 @@ Planned work for Cthugha Reborn: features, fixes, performance and tooling for th
 | 30 | [Save both morph slots in screen configs](30-save-both-morph-slots-in-screen-configs.md) | feature | draft | — | 0 | — |
 | 33 | [Choose the GPU and windowing platform, with native Wayland support](33-choose-the-gpu-and-windowing-platform-with-native-wayland-su.md) | feature | draft | — | 1 | — |
 | 34 | [Save animation stacks as named, reusable packages](34-save-animation-stacks-as-named-reusable-packages.md) | feature | draft | — | 0 | — |
-| 36 | [Remove the old beat-detection bands](36-remove-the-old-beat-detection-bands.md) | refactor | designed | ✅ ready | 0 | — |
-| 37 | [Music state in scripts: intensity, sections, drops and key](37-music-state-in-scripts-intensity-sections-drops-and-key.md) | feature | designed | ⛔ 36 | 0 | — |
+| 37 | [Music state in scripts: intensity, sections, drops and key](37-music-state-in-scripts-intensity-sections-drops-and-key.md) | feature | designed | ✅ ready | 0 | — |
 
 ### Dependencies
 
@@ -68,13 +67,13 @@ flowchart RL
   n30["✏️ 30 Save both morph slots in screen configs"]
   n33["✏️ 33 Choose the GPU and windowing platform, with native Wayland support"]
   n34["✏️ 34 Save animation stacks as named, reusable packages"]
-  n36["🟢 36 Remove the old beat-detection bands"]
-  n37["📐 37 Music state in scripts: intensity, sections, drops and key"]
+  n37["🟢 37 Music state in scripts: intensity, sections, drops and key"]
   n1["✅ <s>1 Size the internal render buffer from the display at a chosen resolution</s>"]
   n8["✅ <s>8 Make the flame simulation independent of display frame rate</s>"]
   n3["✅ <s>3 Update all dependencies to their latest releases</s>"]
   n28["✅ <s>28 Morph between translation maps: two slots and an animatable Mix</s>"]
   n20["✅ <s>20 Named animation packages with their own dials</s>"]
+  n36["✅ <s>36 Remove the old beat-detection bands</s>"]
   n9 --> n1
   n9 --> n8
   n22 --> n3
@@ -101,19 +100,19 @@ flowchart RL
   click n30 href "30-save-both-morph-slots-in-screen-configs.md"
   click n33 href "33-choose-the-gpu-and-windowing-platform-with-native-wayland-su.md"
   click n34 href "34-save-animation-stacks-as-named-reusable-packages.md"
-  click n36 href "36-remove-the-old-beat-detection-bands.md"
   click n37 href "37-music-state-in-scripts-intensity-sections-drops-and-key.md"
   click n1 href "01-cap-the-internal-render-resolution-at-high-window-sizes.md"
   click n8 href "08-make-the-flame-simulation-independent-of-display-frame-rate.md"
   click n3 href "03-update-all-dependencies-to-their-latest-releases.md"
   click n28 href "28-blend-between-two-translation-maps-over-time.md"
   click n20 href "20-named-animation-packages-with-their-own-dials.md"
+  click n36 href "36-remove-the-old-beat-detection-bands.md"
 ```
 
 ### Themes
 
 - **agent-control** — Driving and documenting the app programmatically: parameter-tree docs, MCP, live content · 3 open, 0 closed or deferred
-- **audio** · 2 open, 0 closed or deferred
+- **audio** · 1 open, 1 closed or deferred
 - **remote-ui** — Work mostly in the React remote UI (:remote-ui) · 3 open, 0 closed or deferred
 - **render-core** — Fixes that land upstream in the render-core library, then get picked up here · 1 open, 5 closed or deferred
 - **smoothness** — Frame pacing and render-loop performance: stalls, dropped frames, per-frame cost · 2 open, 9 closed or deferred
@@ -142,6 +141,7 @@ flowchart RL
 | 31 | [Make beat decay and spectrum peaks frame-rate independent](31-make-beat-decay-and-spectrum-peaks-frame-rate-independent.md) | bug | 2026-10-25 |
 | 32 | [Find and remove the 100-400 ms presentation stalls](32-find-and-remove-the-100-400-ms-presentation-stalls.md) | spike | 2026-10-25 |
 | 35 | [Render mode for images and video](35-render-mode-for-images-and-video.md) | feature | 2026-11-22 |
+| 36 | [Remove the old beat-detection bands](36-remove-the-old-beat-detection-bands.md) | refactor | 2026-11-22 |
 
 ### Closed
 

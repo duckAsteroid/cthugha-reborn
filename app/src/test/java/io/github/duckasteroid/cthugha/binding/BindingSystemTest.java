@@ -146,7 +146,7 @@ class BindingSystemTest {
         bindings.init(new StaticClock(0.0, 0.0), root, CTX);
 
         EdgeTriggeredBinding first = bindings.addEdgeTriggered("true", "Ping", 0.0, "");
-        EdgeTriggeredBinding second = bindings.addEdgeTriggered("bass() > 0.7", "Ping", 0.1, "");
+        EdgeTriggeredBinding second = bindings.addEdgeTriggered("kick() > 0.7", "Ping", 0.1, "");
         bindings.addEdgeTriggered("true", "Amplitude", 0.0, "1.0");
 
         assertEquals(java.util.List.of(first, second), bindings.findEdgeTriggeredBindingsFor("Ping"));

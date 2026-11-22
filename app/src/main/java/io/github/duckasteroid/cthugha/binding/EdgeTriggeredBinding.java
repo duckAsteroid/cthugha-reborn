@@ -12,7 +12,7 @@ import java.util.Optional;
 
 /**
  * A {@link BindingMode#EDGE_TRIGGERED} binding: fires against its resolved {@link #target} when
- * a boolean {@link ConditionParameter} script (e.g. {@code "bass() > 0.7"}) transitions from
+ * a boolean {@link ConditionParameter} script (e.g. {@code "kick() > 0.7"}) transitions from
  * false to true, no more than once per {@link #cooldown} seconds. The target may be an
  * {@link Action} (executed) or any settable leaf (set to {@link #value}) — which behaviour
  * applies is decided purely by what {@link #target} resolves to at fire time, so there is no
@@ -43,7 +43,7 @@ public final class EdgeTriggeredBinding extends Binding {
         this.value = new StringParameter("value", defaultValue);
         this.value.withUiHint(UiHint.HIDDEN, "true");
 
-        condition.withDescription("Boolean expression evaluated each frame (e.g. \"bass() > 0.7\"). "
+        condition.withDescription("Boolean expression evaluated each frame (e.g. \"kick() > 0.7\"). "
             + "The trigger fires once on the rising edge (false→true), no more than once per "
             + "cooldown period.");
         cooldown.withDescription("Minimum seconds between fires, even if the condition stays true.");

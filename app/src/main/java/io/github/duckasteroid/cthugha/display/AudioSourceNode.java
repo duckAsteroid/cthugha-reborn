@@ -31,8 +31,6 @@ import java.util.function.Consumer;
 public class AudioSourceNode extends ParamNode {
 
     private final EnumParameter<String> selector;
-    /** Live-editable beat-detector bands/tuning; persisted to cthugha.ini. */
-    public final BeatDetectorSettingsNode beatDetectorSettings = new BeatDetectorSettingsNode();
     /** Live-editable tempo-tracker latency and tempo correction; persisted to cthugha.ini. */
     public final BeatTrackerSettingsNode beatTrackerSettings = new BeatTrackerSettingsNode();
     /** Shows the live beat-strength HUD overlay in the app window; auto-persisted in state.ini. */
@@ -73,9 +71,8 @@ public class AudioSourceNode extends ParamNode {
         random.withUiHint(UiHint.ICON, "shuffle");
         random.withDescription("Switches to a random audio capture device from the list.");
 
-        debugBeats.withDescription("Shows a HUD overlay in the app window with each monitored beat "
-            + "band's live strength, plus the beat tracker's kick, beat pulse, confidence, tempo "
-            + "and position in the bar. Toggle with the D key.");
+        debugBeats.withDescription("Shows a HUD overlay in the app window with the beat tracker's "
+            + "kick, beat pulse, confidence, tempo and position in the bar. Toggle with the D key.");
         debugBeats.withNoAnimate();
         debugBeats.withNoPersist();
         debugBeats.addChangeListener(() ->
@@ -83,7 +80,6 @@ public class AudioSourceNode extends ParamNode {
 
         addChild(selector);
         addChild(random);
-        addChild(beatDetectorSettings);
         addChild(beatTrackerSettings);
         addChild(debugBeats);
     }

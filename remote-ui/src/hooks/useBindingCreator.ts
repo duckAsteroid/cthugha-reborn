@@ -15,7 +15,7 @@ interface Options {
 }
 
 const DEFAULT_SCRIPT = 'sine(0.05)';
-const DEFAULT_CONDITION = 'bass() > 0.7';
+const DEFAULT_CONDITION = 'kick() > 0.7';
 
 /**
  * Drives the single "+" affordance shared by values and actions: for a value that's still free

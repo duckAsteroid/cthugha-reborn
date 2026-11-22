@@ -1,15 +1,12 @@
 package io.github.duckasteroid.cthugha.params.transform.animation;
 
-import com.asteroid.duck.opengl.util.audio.analysis.FrequencyBand;
 import io.github.duckasteroid.cthugha.binding.ScriptHelpers;
 import io.github.duckasteroid.cthugha.display.BeatClock;
-import io.github.duckasteroid.cthugha.display.BeatDetectorConfig;
 import io.github.duckasteroid.cthugha.params.transform.Angles;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 
 import java.util.Arrays;
-import java.util.List;
 
 /** The built-in {@link AnimationPackage}s, one per {@link AnimationType}. */
 final class BuiltInPackages {
@@ -125,12 +122,12 @@ final class BuiltInPackages {
         }
     }
 
-    /** Kicks bigger with the music, then settles: on the tracked beat, a kick, or a band's energy. */
+    /** Kicks bigger with the music, then settles: on the tracked beat, or on each kick drum. */
     static final class BeatPulse extends AnimationPackage {
 
         /** What drives the pulse. */
         enum Source {
-            BEAT("Beat"), KICK("Kick"), SWELL("Swell"), RAMP("Ramp"), BAND("Band");
+            BEAT("Beat"), KICK("Kick"), SWELL("Swell"), RAMP("Ramp");
 
             private final String label;
 
@@ -149,25 +146,16 @@ final class BuiltInPackages {
         final DoubleParameter sharpness = dial("Sharpness", 1, 20, BeatClock.DEFAULT_PULSE_SHARPNESS,
                 "How quickly each beat's kick dies away: higher is snappier.");
         final DoubleParameter beats = dial("Beats", 1, 16, 4, "Beats per swell or ramp: 4 is once a bar.");
-        final EnumParameter<String> band = new EnumParameter<>("Band", bandNames());
 
         BeatPulse(String name) {
             super(name, AnimationType.BEAT_PULSE);
             source.withDescription("Beat: a kick on every tracked beat, held steady when the drum drops out. "
                     + "Kick: each detected kick drum. Swell: grows and shrinks smoothly over a number of beats. "
                     + "Ramp: grows over a number of beats, then snaps back on the beat. "
-                    + "Band: follows the energy in one beat-detection band. "
                     + "Beat, Swell and Ramp fade out as the tempo lock weakens.");
             sharpness.withVisibleWhen("Source", Source.BEAT.toString());
             beats.withVisibleWhen("Source", Source.SWELL.toString(), Source.RAMP.toString());
-            band.withDescription("Beat-detection band to follow, from [beats] in cthugha.ini.");
-            band.withVisibleWhen("Source", Source.BAND.toString());
-            initDials(strength, source, sharpness, beats, band);
-        }
-
-        private static List<String> bandNames() {
-            List<String> names = BeatDetectorConfig.load().stream().map(FrequencyBand::name).toList();
-            return names.isEmpty() ? List.of("bass") : names;
+            initDials(strength, source, sharpness, beats);
         }
 
         @Override
@@ -178,7 +166,6 @@ final class BuiltInPackages {
         /** The pulse's current height, {@code [0, 1]}. */
         private double level() {
             Source s = source.getEnumeration();
-            if (s == Source.BAND) return ScriptHelpers.beatStrength(band.getEnumeration());
             BeatClock clock = ScriptHelpers.sharedBeatClock();
             if (clock == null) return 0;
             return switch (s) {
@@ -186,7 +173,6 @@ final class BuiltInPackages {
                 case KICK -> clock.kickStrength();
                 case SWELL -> (Math.cos(2 * Math.PI * clock.beatRamp(beats.value)) + 1) / 2 * clock.confidence();
                 case RAMP -> clock.beatRamp(beats.value) * clock.confidence();
-                case BAND -> throw new AssertionError();
             };
         }
     }

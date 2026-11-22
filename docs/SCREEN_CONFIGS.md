@@ -84,12 +84,15 @@ apply(root, snapshot)
       (unresolved or type-mismatched paths are silently ignored)
 ```
 
-`LegacyValues` rewrites values saved under parameters that have since been renamed and re-scaled,
-so older screen configs, the auto-saved session and beat presets load with the same effect, unless
+`LegacyValues` rewrites values saved under parameters that have since been renamed, re-scaled or
+removed, so older screen configs and the auto-saved session load with the same effect, unless
 the snapshot already has a value under the new name:
 
-- a beat detector `Decay` (per frame, tuned at 60 fps) becomes `Decay Time` in seconds,
-  `1 / (perFrame × 60)`;
+- band beat detection: binding `condition`/`script` values (and the same fields in the
+  dynamic-children specs) calling `bass()`, `snare()`, `hihat()` or `beat("…")` are rewritten to
+  `kick()`, e.g. `bass() > 0.7` → `kick() > 0.7`; a Beat Pulse animation's `Source` of `Band`
+  becomes `Kick`; and values under the removed `…/Beat Detector/…` settings and a Beat Pulse's
+  `Band` picker are dropped, so they load without skipped-value warnings;
 - in a transform, a wave model's `transform` becomes `Transform`, `Scale` becomes `Stretch`,
   `Rotation center point` becomes `Pivot`, and `Rotation in radians` becomes `Rotation` in degrees.
   Paths are rewritten in value keys, in binding `target` values, and in the binding names and
@@ -257,7 +260,7 @@ neither flips that setting on load nor fails silently. Resaving the config drops
 What opts out:
 
 - **Config/preset machinery** — `ScreenConfigLibraryNode` (the whole Configs tab; a config
-  shouldn't reference itself), `BeatPresetLibraryNode`, and the "Save Name" / "New Type" style
+  shouldn't reference itself), and the "Save Name" / "New Type" style
   form fields (`GeneratorRegistry.saveName`, `WaveSystem`'s new-wave type picker).
 - **Library pickers** — the image, quote and audio-source selectors, which are one-shot actions
   or device choices rather than part of the look.
@@ -332,7 +335,7 @@ Each file is a `ScreenConfig`:
     "Render/Blur/Enabled" : 1,
     "Bindings/anim/target" : "Wave/Oscilloscope/amplitude",
     "Bindings/anim/script" : "sine(0.05)",
-    "Bindings/Trigger 1/condition" : "bass() > 0.7",
+    "Bindings/Trigger 1/condition" : "kick() > 0.7",
     "Bindings/Trigger 1/cooldown" : 0.15
   },
   "dynamicChildren" : {
@@ -340,7 +343,7 @@ Each file is a `ScreenConfig`:
       { "name" : "anim", "type" : "CONTINUOUS",
         "fields" : { "target" : "Wave/Oscilloscope/amplitude", "script" : "sine(0.05)", "rest" : "0.5" } },
       { "name" : "Trigger 1", "type" : "EDGE_TRIGGERED",
-        "fields" : { "condition" : "bass() > 0.7", "target" : "Flash White", "cooldown" : "0.15", "value" : "" } }
+        "fields" : { "condition" : "kick() > 0.7", "target" : "Flash White", "cooldown" : "0.15", "value" : "" } }
     ]
   },
   "structureHash" : "3f9c1a7e2b6d4850..."

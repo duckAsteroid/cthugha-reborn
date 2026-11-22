@@ -1,8 +1,6 @@
 package io.github.duckasteroid.cthugha;
 
 
-import com.asteroid.duck.opengl.util.audio.analysis.BeatDetector;
-import io.github.duckasteroid.cthugha.beatpresets.BeatPresetStore;
 import io.github.duckasteroid.cthugha.binding.BindingSystem;
 import io.github.duckasteroid.cthugha.config.Config;
 import io.github.duckasteroid.cthugha.display.AudioSourceNode;
@@ -85,8 +83,6 @@ public class JCthugha extends ParamNode implements Closeable {
 	public BindingSystem bindings = new BindingSystem();
 	public AudioSourceNode audioSource = new AudioSourceNode();
 	public TabStore tabStore = new TabStore(java.nio.file.Paths.get("tabs"));
-	/** Named beat-detector tuning snapshots (e.g. "Dance", "Jazz"); separate from {@link #screenConfigStore}. */
-	public final BeatPresetStore beatPresetStore = new BeatPresetStore(Paths.get("beatpresets"));
 	public GeneratorRegistry translateSource = new GeneratorRegistry(tabStore);
 	public final ScreenConfigStore screenConfigStore;
 	/** The single, unnamed "current" state, continuously persisted and restored on launch — see issue #3. */
@@ -103,12 +99,8 @@ public class JCthugha extends ParamNode implements Closeable {
 	public int bufferHeight;
 
 	/** Set by {@link io.github.duckasteroid.cthugha.display.phase.WavePhase} once its audio
-	 * pipeline is initialised; read by binding scripts via {@link
-	 * io.github.duckasteroid.cthugha.binding.ScriptHelpers#setContext}. */
-	public volatile BeatDetector beatDetector;
-
-	/** Set by {@link io.github.duckasteroid.cthugha.display.phase.WavePhase} alongside {@link
-	 * #beatDetector}: the live tempo, beat phase and kick drum. */
+	 * pipeline is initialised: the live tempo, beat phase and kick drum, read by binding scripts
+	 * via {@link io.github.duckasteroid.cthugha.binding.ScriptHelpers#setContext}. */
 	public volatile BeatClock beatClock;
 
 	public MapFileReader reader;

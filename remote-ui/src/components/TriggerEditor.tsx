@@ -132,7 +132,7 @@ export function TriggerEditor({ path, trigger, valueNode }: TriggerEditorProps) 
         }}
         rows={2}
         spellCheck={false}
-        placeholder="e.g. bass() > 0.7"
+        placeholder="e.g. kick() > 0.7"
         className={`w-full bg-neutral-800 rounded px-2 py-1.5 text-sm font-mono text-neutral-200 placeholder-neutral-500 focus:outline-none focus:ring-2 resize-y border ${
           isDirty ? 'border-orange-500 focus:ring-orange-500' : 'border-neutral-600 focus:ring-phosphor'
         }`}

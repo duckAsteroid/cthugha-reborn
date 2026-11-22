@@ -170,7 +170,7 @@ class ScreenConfigParamsTest {
         Root saved = new Root();
         saved.bindings.init(new StaticClock(0.0, 0.0), saved, CTX);
         ContinuousBinding anim = saved.bindings.addContinuous("anim", "Amplitude", "0.9");
-        EdgeTriggeredBinding trigger = saved.bindings.addEdgeTriggered("bass() > 0.5", "Ping", 0.4, "");
+        EdgeTriggeredBinding trigger = saved.bindings.addEdgeTriggered("kick() > 0.5", "Ping", 0.4, "");
         ScreenConfigParams.Snapshot snapshot = ScreenConfigParams.capture(saved);
 
         // A fresh session: zero bindings, matching the issue's "loading into 0" scenario.
@@ -187,7 +187,7 @@ class ScreenConfigParamsTest {
                 .filter(c -> c.getName().equals("Trigger 1"))
                 .findFirst()
                 .orElseThrow();
-        assertEquals("bass() > 0.5", restoredTrigger.condition.getValue());
+        assertEquals("kick() > 0.5", restoredTrigger.condition.getValue());
         assertEquals(0.4, restoredTrigger.cooldown.value, 1e-9);
     }
 

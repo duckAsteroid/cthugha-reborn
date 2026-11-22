@@ -1,8 +1,6 @@
 package io.github.duckasteroid.cthugha.display.phase;
 
 import com.asteroid.duck.opengl.util.RenderContext;
-import com.asteroid.duck.opengl.util.audio.analysis.BeatDetector;
-import com.asteroid.duck.opengl.util.audio.analysis.FrequencyBand;
 import com.asteroid.duck.opengl.util.color.StandardColors;
 import com.asteroid.duck.opengl.util.resources.font.FontTexture;
 import com.asteroid.duck.opengl.util.resources.font.FontTextureFactory;
@@ -21,29 +19,18 @@ import java.util.List;
 import static org.lwjgl.opengl.GL11.*;
 
 /**
- * HUD overlay for tuning beat detection without the remote UI, in two sections:
- *
- * <ul>
- *   <li><b>Bands</b> — each beat-detection band's name, a filled bar and its numeric strength,
- *   for tuning {@code [beats]} band ranges and binding-script thresholds (e.g.
- *   {@code "bass() > 0.7"}).</li>
- *   <li><b>Tracker</b> — the {@link BeatClock}: {@code kick} ({@code kick()}), {@code pulse}
- *   ({@code beatPulse()}), {@code conf} ({@code beatConfidence()}) and {@code beat}, four boxes
- *   for the beats of a bar ({@code beatCount() % 4}), the current one filling with
- *   {@code beatPhase()} and flashing on the beat, next to the tempo in BPM ({@code --} until
- *   the tracker locks on).</li>
- * </ul>
+ * HUD overlay for tuning beat-driven bindings without the remote UI. It shows the
+ * {@link BeatClock}: {@code kick} ({@code kick()}), {@code pulse} ({@code beatPulse()}),
+ * {@code conf} ({@code beatConfidence()}) and {@code beat}, four boxes for the beats of a bar
+ * ({@code beatCount() % 4}), the current one filling with {@code beatPhase()} and flashing on the
+ * beat, next to the tempo in BPM ({@code --} until the tracker locks on).
  *
  * <p>Shown only while {@link io.github.duckasteroid.cthugha.display.AudioSourceNode#debugBeats}
- * is enabled (toggle on the "Audio" tab, or the {@code D} key by default). Bands, their order,
- * and count come from {@link JCthugha#beatDetector} once it's initialised by {@link WavePhase};
- * this phase is placed after {@code wavePhase} in {@link JCthugha#createPhases()} so the detector
- * — and therefore row layout — is already available by the time {@link #init} runs.
+ * is enabled (toggle on the "Audio" tab, or the {@code D} key by default).
  *
  * <p>Configurable in the {@code [DebugBeats]} INI section: {@code font}, {@code size},
- * {@code style}, {@code color} (band rows), {@code tempo_color} (tracker rows), {@code location},
- * {@code padding}, {@code bar_width}, {@code gap}. A monospaced font is recommended so the
- * name/bar/number columns line up.
+ * {@code style}, {@code tempo_color}, {@code location}, {@code padding}, {@code bar_width},
+ * {@code gap}. A monospaced font is recommended so the name/bar/number columns line up.
  *
  * <p>Each section's labels and values are drawn as one multi-line {@link StringRenderer} apiece
  * (rows are one line height apart), since every renderer holds a texture unit for the whole run
@@ -60,13 +47,10 @@ public class DebugBeatsPhase implements RenderPhase {
 
     private final JCthugha cthugha;
 
-    private List<FrequencyBand> bands = List.of();
     private SolidQuad quad;
-    private Vector4f bandColor;
     private Vector4f tempoColor;
     private final Vector4f dimTempoColor = new Vector4f();
     private final Vector4f flashColor = new Vector4f();
-    private Section bandSection;
     private Section trackerSection;
 
     private float panelX, panelY, panelW, panelH;
@@ -118,9 +102,6 @@ public class DebugBeatsPhase implements RenderPhase {
 
     @Override
     public void init(RenderContext ctx) throws IOException {
-        BeatDetector bd = cthugha.beatDetector;
-        bands = bd != null ? bd.getBands() : List.of();
-
         Rectangle win = ctx.getWindow();
 
         String fontName = CFG.getConfig(SECTION, "font",  "Monospaced");
@@ -128,7 +109,6 @@ public class DebugBeatsPhase implements RenderPhase {
         String styleStr = CFG.getConfig(SECTION, "style", "BOLD");
         int size  = PhaseConfig.parseFontSize(sizeStr, win.height);
         int style = PhaseConfig.parseFontStyle(styleStr);
-        bandColor  = PhaseConfig.parseColor(CFG.getConfig(SECTION, "color", "CYAN"), StandardColors.CYAN.color);
         tempoColor = PhaseConfig.parseColor(CFG.getConfig(SECTION, "tempo_color", "GOLD"), StandardColors.GOLD.color);
         dimTempoColor.set(tempoColor.x, tempoColor.y, tempoColor.z, tempoColor.w * 0.4f);
 
@@ -141,18 +121,13 @@ public class DebugBeatsPhase implements RenderPhase {
         int lineHeight = font.getFontHeight();
         barHeightPx = lineHeight * 0.6f;
         beatGapPx = Math.max(2f, barWidthPx * 0.03f);
-        // Between the band rows and the tracker rows
-        int sectionGap = bands.isEmpty() ? 0 : lineHeight / 2;
-
-        List<String> bandNames = bands.stream().map(FrequencyBand::name).toList();
         int maxNameLen = 0;
-        for (String name : bandNames) maxNameLen = Math.max(maxNameLen, name.length());
         for (String name : TRACKER_LABELS) maxNameLen = Math.max(maxNameLen, name.length());
         int labelWidthPx = font.getWidth("X".repeat(maxNameLen));
         int valueWidthPx = font.getWidth("000.0");
 
         int contentW = labelWidthPx + gap + (int) barWidthPx + gap + valueWidthPx;
-        int contentH = (bands.size() + TRACKER_LABELS.size()) * lineHeight + sectionGap;
+        int contentH = TRACKER_LABELS.size() * lineHeight;
         int panelPad = Math.max(4, lineHeight / 4);
         panelW = contentW + panelPad * 2;
         panelH = contentH + panelPad * 2;
@@ -169,11 +144,7 @@ public class DebugBeatsPhase implements RenderPhase {
         quad = new SolidQuad();
         quad.init(ctx);
 
-        if (!bands.isEmpty()) {
-            bandSection = section(ctx, font, bandNames, bandColor, contentX, valueX, contentY, lineHeight);
-        }
-        float trackerTop = contentY + bands.size() * lineHeight + sectionGap;
-        trackerSection = section(ctx, font, TRACKER_LABELS, tempoColor, contentX, valueX, trackerTop, lineHeight);
+        trackerSection = section(ctx, font, TRACKER_LABELS, tempoColor, contentX, valueX, contentY, lineHeight);
     }
 
     private Section section(RenderContext ctx, FontTexture font, List<String> names, Vector4f color,
@@ -205,15 +176,6 @@ public class DebugBeatsPhase implements RenderPhase {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
         quad.render(ctx, panelX, panelY, panelW, panelH, PANEL_COLOR);
-
-        if (bandSection != null) {
-            BeatDetector bd = cthugha.beatDetector;
-            bandSection.beginValues();
-            for (int i = 0; i < bands.size(); i++) {
-                renderBar(ctx, bandSection, i, bd != null ? bd.getBeatStrength(i) : 0f, bandColor);
-            }
-            bandSection.render(ctx);
-        }
 
         BeatClock clock = cthugha.beatClock;
         float pulse = clock != null ? (float) clock.beatPulse() : 0f;
@@ -279,9 +241,7 @@ public class DebugBeatsPhase implements RenderPhase {
     @Override
     public void dispose() {
         if (quad != null) quad.dispose();
-        if (bandSection != null) bandSection.dispose();
         if (trackerSection != null) trackerSection.dispose();
-        bandSection = null;
         trackerSection = null;
     }
 }

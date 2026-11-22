@@ -18,15 +18,6 @@ export const SCRIPT_HELP: { section: string; items: { name: string; desc: string
     ],
   },
   {
-    section: 'Beat detection — return [0, 1]',
-    items: [
-      { name: 'bass()',        desc: 'kick drum / sub-bass beat strength' },
-      { name: 'snare()',       desc: 'snare / clap / attack beat strength' },
-      { name: 'hihat()',       desc: 'hi-hat / cymbal beat strength' },
-      { name: 'beat(name)',    desc: 'strength for any named band; 0 if unknown' },
-    ],
-  },
-  {
     section: 'Tempo — locked to the predicted beat',
     items: [
       { name: 'beatPulse()',          desc: '1 exactly on each beat, decaying; fades when the beat is lost' },
