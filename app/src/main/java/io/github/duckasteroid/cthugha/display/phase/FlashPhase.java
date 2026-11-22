@@ -4,11 +4,18 @@ import com.asteroid.duck.opengl.util.RenderContext;
 import com.asteroid.duck.opengl.util.renderaction.RenderActionQueue;
 import com.asteroid.duck.opengl.util.resources.texture.Filter;
 import com.asteroid.duck.opengl.util.resources.texture.Texture;
+import io.github.duckasteroid.cthugha.display.BlendMode;
 import io.github.duckasteroid.cthugha.display.TextureBakeRenderer;
 import io.github.duckasteroid.cthugha.img.RandomImageSource;
+import io.github.duckasteroid.cthugha.params.IndexRange;
 import io.github.duckasteroid.cthugha.params.ParamNode;
+import io.github.duckasteroid.cthugha.params.RenderMode;
+import io.github.duckasteroid.cthugha.params.RenderModeParameter;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.action.AbstractAction;
+import io.github.duckasteroid.cthugha.params.transform.TransformParams;
+import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
+import org.joml.Matrix4f;
 import org.lwjgl.BufferUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,18 +33,28 @@ import static org.lwjgl.opengl.GL11.GL_RGBA;
 import static org.lwjgl.opengl.GL11.GL_UNSIGNED_BYTE;
 
 /**
- * One-shot texture flash effects baked into the R16 indexed buffer.
+ * One-shot flash effects: a PNG from the Images library, or plain white ("Flash White").
  *
- * The flash image texture stores luma as a normalised float in the R channel so
- * TextureBakeRenderer can write it directly into renderTex without an RGBA→palette
- * conversion step. The white flash uses R = 1.0 (the last palette entry).
+ * <p>Each flash is an event drawn according to {@link #mode}. In BUFFER/BOTH it is stamped into
+ * the indexed buffer once, on the next simulation step, by {@link TextureBakeRenderer} (its luma
+ * mapped onto {@link #indexRange}), after which translate and blur carry and fade it. In
+ * OVERLAY/BOTH it is drawn in its own colours on the screen, fully opaque for {@link #hold}
+ * seconds and then fading out over {@link #fade} seconds. A new flash restarts both. Images are
+ * placed by {@link #transform}; its matrix is computed once per frame, so its animations run
+ * continuously and a buffer stamp lands wherever they are at that moment.</p>
  */
 public class FlashPhase implements RenderPhase {
 
     private static final Logger LOG = LoggerFactory.getLogger(FlashPhase.class);
 
+    public final RenderModeParameter mode = new RenderModeParameter("Mode", RenderMode.BUFFER);
+    public final IndexRange indexRange = new IndexRange();
+    public final DoubleParameter hold = new DoubleParameter("Hold", 0.0, 10.0, 0.5);
+    public final DoubleParameter fade = new DoubleParameter("Fade", 0.0, 10.0, 1.0);
+    public final TransformParams transform = new TransformParams("Transform");
+
     private final RandomImageSource imageSource = new RandomImageSource(Paths.get("images"));
-    private TextureBakeRenderer textureBaker;
+    private TextureBakeRenderer renderer;
     private Texture flashWhiteTex;
     /**
      * Uploaded flash textures by image, LRU-evicted (GL thread only). Creating a texture costs a
@@ -48,19 +65,26 @@ public class FlashPhase implements RenderPhase {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Path, Texture> eldest) {
             if (size() <= MAX_CACHED_FLASHES) return false;
+            if (eldest.getValue() == current) current = null;
             eldest.getValue().dispose();
             return true;
         }
     };
     private static final int MAX_CACHED_FLASHES = 48;
-    private volatile boolean flashPending = false;
+
+    /** The texture of the latest flash (GL thread only). */
+    private Texture current;
+    /** Set when a flash still has to be stamped into the buffer (GL thread only). */
+    private boolean stampPending = false;
+    private final FlashTimer overlayTimer = new FlashTimer();
+    private final Matrix4f placement = new Matrix4f();
+    private float aspect = 1f;
     private RenderActionQueue renderActions;
 
     @Override
     public void init(RenderContext ctx) throws IOException {
-        // 1×1 white: R=0xFF (normalised 1.0, the last palette entry), A=0xFF
         ByteBuffer whitePx = BufferUtils.createByteBuffer(4);
-        whitePx.put((byte) 0xFF).put((byte) 0).put((byte) 0).put((byte) 0xFF).flip();
+        whitePx.put((byte) 0xFF).put((byte) 0xFF).put((byte) 0xFF).put((byte) 0xFF).flip();
         flashWhiteTex = new Texture();
         flashWhiteTex.setInternalFormat(GL_RGBA);
         flashWhiteTex.setImageFormat(GL_RGBA);
@@ -68,27 +92,66 @@ public class FlashPhase implements RenderPhase {
         flashWhiteTex.setFilter(Filter.NEAREST);
         flashWhiteTex.generate(1, 1, whitePx);
 
-        textureBaker = new TextureBakeRenderer();
-        textureBaker.init(ctx);
-        textureBaker.setTexture(flashWhiteTex);
+        renderer = new TextureBakeRenderer();
+        renderer.init(ctx);
+    }
+
+    @Override
+    public void frameUpdate(RenderContext ctx) {
+        aspect = PhaseConfig.aspect(ctx);
+        transform.applyTo(placement.identity(), aspect);
     }
 
     @Override
     public void indexedRender(RenderContext ctx) {
-        if (flashPending) {
-            textureBaker.doRender(ctx);
-            flashPending = false;
-        }
+        if (!stampPending) return;
+        stampPending = false;
+        if (current == null || !mode.inBuffer()) return;
+        renderer.setTexture(current);
+        renderer.setOutput(TextureBakeRenderer.Output.INDEX)
+                .setTransform(placement)
+                .setFlipY(false)
+                .setIndexRange(indexRange.low.value, indexRange.high.value)
+                .clearColorShaping()
+                .setBlend(BlendMode.NORMAL, 1.0)
+                .doRender(ctx);
     }
 
     @Override
-    public void registerActions(ParamNode generalGroup, RenderActionQueue renderActions) {
+    public void screenRender(RenderContext ctx) {
+        if (current == null || !mode.onScreen()) return;
+        double opacity = overlayTimer.opacity(System.nanoTime(), hold.value, fade.value);
+        if (opacity <= 0) return;
+        renderer.setTexture(current);
+        renderer.setOutput(TextureBakeRenderer.Output.RGBA)
+                .setTransform(placement)
+                .setFlipY(false)
+                .clearColorShaping()
+                .setBlend(BlendMode.NORMAL, opacity)
+                .doRender(ctx);
+    }
+
+    @Override
+    public void registerActions(ParamNode imagesGroup, RenderActionQueue renderActions) {
         this.renderActions = renderActions;
 
         AbstractAction flashWhite = new AbstractAction("Flash White",
-                ctx -> renderActions.enqueue("flashWhite", rc -> triggerWhite()));
+                ctx -> renderActions.enqueue("flashWhite", rc -> flash(flashWhiteTex)));
         flashWhite.withUiHint(UiHint.ICON, "sun");
-        generalGroup.addChild(flashWhite);
+        imagesGroup.addChild(flashWhite);
+
+        mode.withDescription("How a flash is drawn: baked into the indexed render buffer (blur and "
+                + "translate then carry and fade it), as a crisp overlay in the image's own colours "
+                + "that holds and then fades, or both at once.");
+        imagesGroup.addChild(mode);
+        indexRange.addTo(imagesGroup, mode);
+        hold.withDescription("Seconds an overlay flash stays fully visible before it starts to fade.");
+        imagesGroup.addChild(mode.overlayOnly(hold));
+        fade.withDescription("Seconds an overlay flash takes to fade out after its hold.");
+        imagesGroup.addChild(mode.overlayOnly(fade));
+        transform.withDescription("Places every flash: its size, position and angle. Animations "
+                + "run continuously, so each buffer flash lands wherever they are at that moment.");
+        imagesGroup.addChild(transform);
     }
 
     /** Lists the available flash images. */
@@ -102,16 +165,16 @@ public class FlashPhase implements RenderPhase {
     }
 
     /**
-     * Bakes the image's cached texture if it has one; otherwise decodes and converts it on a
-     * background thread and schedules only the texture upload + bake on the GL thread. Decoding a
-     * PNG on the GL thread stalled whole frames for hundreds of ms — very visible when flashes are
+     * Flashes the image's cached texture if it has one; otherwise decodes it on a background
+     * thread and schedules only the texture upload + flash on the GL thread. Decoding a PNG on the
+     * GL thread stalled whole frames for hundreds of ms — very visible when flashes are
      * beat-triggered by a binding.
      */
     public void requestFlash(Path image) {
         renderActions.enqueue("flashImage", rc -> {
             Texture cached = flashCache.get(image);
             if (cached != null) {
-                bake(cached);
+                flash(cached);
             } else {
                 loadInBackground(image);
             }
@@ -129,20 +192,20 @@ public class FlashPhase implements RenderPhase {
             }
             int w = img.getWidth();
             int h = img.getHeight();
-            ByteBuffer pixels = toIndexedRGBA(img);
+            ByteBuffer pixels = toRGBA(img);
             renderActions.enqueue("flashImageLoaded", rc -> triggerImage(image, w, h, pixels));
         });
     }
 
     @Override
     public void dispose() {
-        if (textureBaker  != null) textureBaker.dispose();
+        if (renderer      != null) renderer.dispose();
         if (flashWhiteTex != null) flashWhiteTex.dispose();
         flashCache.values().forEach(Texture::dispose);
         flashCache.clear();
     }
 
-    /** GL thread: uploads pre-converted pixels, caches the texture, and bakes it. */
+    /** GL thread: uploads decoded pixels, caches the texture, and flashes it. */
     private void triggerImage(Path image, int width, int height, ByteBuffer pixels) {
         Texture tex = flashCache.get(image); // a concurrent load of the same image may have won
         if (tex == null) {
@@ -154,21 +217,18 @@ public class FlashPhase implements RenderPhase {
             tex.generate(width, height, pixels);
             flashCache.put(image, tex);
         }
-        bake(tex);
+        flash(tex);
     }
 
-    private void bake(Texture tex) {
-        textureBaker.setTexture(tex);
-        flashPending = true;
+    /** GL thread: starts a flash of {@code tex} — a buffer stamp on the next step and/or a timed overlay. */
+    private void flash(Texture tex) {
+        current = tex;
+        stampPending = mode.inBuffer();
+        overlayTimer.restart(System.nanoTime());
     }
 
-    /** GL thread: schedules a white-flash bake. */
-    private void triggerWhite() {
-        bake(flashWhiteTex);
-    }
-
-    /** Converts image to RGBA where R = luma (palette index), G=B=0, A=255. */
-    private static ByteBuffer toIndexedRGBA(BufferedImage img) {
+    /** Converts image to RGBA bytes, bottom row first (GL texture order), keeping its alpha. */
+    private static ByteBuffer toRGBA(BufferedImage img) {
         int w = img.getWidth();
         int h = img.getHeight();
         ByteBuffer buf = BufferUtils.createByteBuffer(w * h * 4);
@@ -176,15 +236,11 @@ public class FlashPhase implements RenderPhase {
         for (int y = h - 1; y >= 0; y--) {
             img.getRGB(0, y, w, 1, row, 0, w); // bulk row read; per-pixel getRGB is far slower
             for (int x = 0; x < w; x++) {
-                int rgb = row[x];
-                int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >>  8) & 0xFF;
-                int b =  rgb        & 0xFF;
-                int luma = (r * 299 + g * 587 + b * 114) / 1000;
-                buf.put((byte) luma);
-                buf.put((byte) 0);
-                buf.put((byte) 0);
-                buf.put((byte) 0xFF);
+                int argb = row[x];
+                buf.put((byte) (argb >> 16));
+                buf.put((byte) (argb >> 8));
+                buf.put((byte) argb);
+                buf.put((byte) (argb >>> 24));
             }
         }
         buf.flip();

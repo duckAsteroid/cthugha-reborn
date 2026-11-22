@@ -7,18 +7,19 @@ import com.asteroid.duck.opengl.util.resources.font.FontTextureFactory;
 import com.asteroid.duck.opengl.util.resources.framebuffer.FrameBuffer;
 import com.asteroid.duck.opengl.util.resources.texture.Filter;
 import com.asteroid.duck.opengl.util.resources.texture.Texture;
-import com.asteroid.duck.opengl.util.resources.texture.TextureUnit;
 import com.asteroid.duck.opengl.util.text.StringRenderer;
 import io.github.duckasteroid.cthugha.JCthugha;
 import io.github.duckasteroid.cthugha.config.Config;
+import io.github.duckasteroid.cthugha.display.BlendMode;
 import io.github.duckasteroid.cthugha.display.TextureBakeRenderer;
+import io.github.duckasteroid.cthugha.params.IndexRange;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.RenderMode;
+import io.github.duckasteroid.cthugha.params.RenderModeParameter;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.action.AbstractAction;
 import io.github.duckasteroid.cthugha.params.transform.TransformParams;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
-import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 import io.github.duckasteroid.cthugha.quote.Constants;
 import io.github.duckasteroid.cthugha.quote.Quote;
 import org.joml.Matrix4f;
@@ -27,7 +28,6 @@ import org.joml.Vector4f;
 import java.awt.Font;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.Arrays;
 
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL30.GL_FRAMEBUFFER;
@@ -36,20 +36,25 @@ import static org.lwjgl.opengl.GL30.GL_RGBA8;
 import static org.lwjgl.opengl.GL30.glBindFramebuffer;
 
 /**
- * Renders the current quote as a screen overlay (default) or baked into the indexed buffer.
+ * Renders the current quote as a screen overlay (default), baked into the indexed buffer, or
+ * both ({@link #mode}).
  *
- * In indexed-buffer mode ({@code quoteInBuffer=true}) the GL framebuffer binding is saved
- * before rendering text to an internal RGBA offscreen FBO, then restored so the bake
- * renderer can write palette indices into the render texture — no renderFBO reference needed.
+ * To bake, the GL framebuffer binding is saved before rendering the text to an internal RGBA
+ * offscreen FBO, then restored so {@link TextureBakeRenderer} can stamp the text's luma, mapped
+ * onto {@link #indexRange}, into the render texture — no renderFBO reference needed.
  */
 public class QuotePhase implements RenderPhase {
 
     private static final Config CFG = Config.singleton();
+    private static final Matrix4f IDENTITY = new Matrix4f();
 
     private final JCthugha cthugha;
 
     /** How the quote is rendered — screen overlay, baked into the indexed buffer, or both. */
-    public final EnumParameter<RenderMode> mode = new EnumParameter<>("Mode", Arrays.asList(RenderMode.values()));
+    public final RenderModeParameter mode = new RenderModeParameter("Mode", RenderMode.OVERLAY);
+
+    /** Palette range the baked text's luma maps onto (white text = Index High). */
+    public final IndexRange indexRange = new IndexRange();
 
     // Shared rigid transform applied to both the quote and its attribution, pivoting around the
     // quote's own computed anchor position (see updateLayout()/applyTransform()). Animatable via
@@ -79,7 +84,6 @@ public class QuotePhase implements RenderPhase {
     private Texture textOverlayTex;
     private FrameBuffer textFBO;
     private TextureBakeRenderer textBaker;
-    private TextureUnit textBakerUnit;
 
     // The window size in effect when the renderers were initialised — the size baked into their
     // frozen GL projection matrix (StringRenderer sets its `projection` uniform once at init and
@@ -123,14 +127,12 @@ public class QuotePhase implements RenderPhase {
 
         textBaker = new TextureBakeRenderer();
         textBaker.init(ctx);
-        textBakerUnit = ctx.getResourceManager().nextTextureUnit();
-        textBakerUnit.bind(textOverlayTex);
         textBaker.setTexture(textOverlayTex);
     }
 
     @Override
     public void indexedRender(RenderContext ctx) {
-        if (mode.getEnumeration() == RenderMode.OVERLAY) return;
+        if (!mode.inBuffer()) return;
         Quote quote = cthugha.getCurrentQuote();
         if (quote == null) return;
 
@@ -153,15 +155,19 @@ public class QuotePhase implements RenderPhase {
 
         // Restore renderFBO and bake RGBA text → palette indices
         glBindFramebuffer(GL_FRAMEBUFFER, savedFboId);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        textBaker.doRender(ctx);
-        glDisable(GL_BLEND);
+        textBaker.setTexture(textOverlayTex);
+        textBaker.setOutput(TextureBakeRenderer.Output.INDEX)
+                .setTransform(IDENTITY) // the text is already placed in the offscreen texture
+                .setFlipY(false)
+                .setIndexRange(indexRange.low.value, indexRange.high.value)
+                .clearColorShaping()
+                .setBlend(BlendMode.NORMAL, 1.0)
+                .doRender(ctx);
     }
 
     @Override
     public void screenRender(RenderContext ctx) {
-        if (mode.getEnumeration() == RenderMode.BUFFER) return;
+        if (!mode.onScreen()) return;
         Quote quote = cthugha.getCurrentQuote();
         syncQuoteText(quote, ctx);
         if (quote == null) return;
@@ -193,6 +199,7 @@ public class QuotePhase implements RenderPhase {
                 + "indexed render buffer (so blur/effects distort it), or both at once.");
         mode.withUiHint(UiHint.ICON, "message-square");
         generalGroup.addChild(mode);
+        indexRange.addTo(generalGroup, mode);
 
         transform.withDescription("Spin, scale, or skew the quote and its attribution together as "
                 + "a single rigid unit, pivoting around the quote's own auto-computed position.");
@@ -207,7 +214,6 @@ public class QuotePhase implements RenderPhase {
         if (quoteRenderer  != null) quoteRenderer.dispose();
         if (attrRenderer   != null) attrRenderer.dispose();
         if (textBaker      != null) textBaker.dispose();
-        if (textBakerUnit  != null) textBakerUnit.dispose();
         if (textFBO        != null) textFBO.dispose();
         if (textOverlayTex != null) textOverlayTex.dispose();
     }

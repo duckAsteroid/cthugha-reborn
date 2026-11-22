@@ -1,18 +1,18 @@
 package io.github.duckasteroid.cthugha.display.phase;
 
 import com.asteroid.duck.opengl.util.RenderContext;
-import com.asteroid.duck.opengl.util.events.ResizeListener;
-import com.asteroid.duck.opengl.util.geom.Rectangle;
 import com.asteroid.duck.opengl.util.renderaction.RenderActionQueue;
-import com.asteroid.duck.opengl.util.resources.shader.ShaderProgram;
-import com.asteroid.duck.opengl.util.resources.shader.ShaderSource;
-import com.asteroid.duck.opengl.util.resources.shader.Uniform;
 import com.asteroid.duck.opengl.util.resources.texture.Filter;
 import com.asteroid.duck.opengl.util.resources.texture.Texture;
-import com.asteroid.duck.opengl.util.resources.texture.TextureUnit;
 import com.asteroid.duck.opengl.util.resources.texture.Wrap;
+import io.github.duckasteroid.cthugha.display.BlendMode;
+import io.github.duckasteroid.cthugha.display.ColorMode;
+import io.github.duckasteroid.cthugha.display.TextureBakeRenderer;
 import io.github.duckasteroid.cthugha.params.ContainerNode;
+import io.github.duckasteroid.cthugha.params.IndexRange;
 import io.github.duckasteroid.cthugha.params.ParamNode;
+import io.github.duckasteroid.cthugha.params.RenderMode;
+import io.github.duckasteroid.cthugha.params.RenderModeParameter;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.transform.TransformParams;
 import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
@@ -37,10 +37,6 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.lwjgl.opengl.GL11.*;
-import static org.lwjgl.opengl.GL14.GL_FUNC_ADD;
-import static org.lwjgl.opengl.GL14.GL_MAX;
-import static org.lwjgl.opengl.GL14.GL_MIN;
-import static org.lwjgl.opengl.GL14.glBlendEquation;
 import static org.lwjgl.opengl.GL15.glBindBuffer;
 import static org.lwjgl.opengl.GL15.glDeleteBuffers;
 import static org.lwjgl.opengl.GL15.glGenBuffers;
@@ -58,13 +54,18 @@ import static org.lwjgl.opengl.GL44.GL_MAP_PERSISTENT_BIT;
 import static org.lwjgl.opengl.GL44.glBufferStorage;
 
 /**
- * Screen-overlay phase that plays a single, randomly-chosen video file on loop, alpha-blended
- * full-screen (stretch-to-fill) on top of the core visualisation. Decoding happens on a
- * background thread, which writes each frame straight into a slot of a persistently mapped
- * pixel-unpack buffer ({@link UploadRing}); the GL thread only issues a GPU-side
- * {@code glTexSubImage2D} from that slot into a texture allocated per video, so no pixel data
- * passes through it. Not part of {@link #indexedRender} — video is real RGBA colour, not
- * a palette index, so it belongs in the RGBA screen pass, not the R16 indexed buffer.
+ * Plays a single video file on loop, drawn according to {@link #mode}: as an alpha-blended
+ * overlay on top of the visualisation (OVERLAY, the default), stamped into the indexed buffer on
+ * every simulation step (BUFFER) so translate and blur carry it like the rest of the flame, or
+ * both. Both paths go through {@link TextureBakeRenderer} with the same placement
+ * ({@link #transform}), colour shaping (Color Mode, Invert, Vignette) and {@link BlendMode} at
+ * {@link #alpha}; in the buffer the shaped frame's luma maps onto {@link #indexRange} and the
+ * blend acts on the palette index.
+ *
+ * <p>Decoding happens on a background thread, which writes each frame straight into a slot of a
+ * persistently mapped pixel-unpack buffer ({@link UploadRing}); the GL thread only issues a
+ * GPU-side {@code glTexSubImage2D} from that slot into a texture allocated per video, once per
+ * displayed frame in {@link #frameUpdate}, so no pixel data passes through it.</p>
  *
  * <p>Playback rate is paced against each frame's PTS ({@link #speed}), not free-running decode
  * throughput.
@@ -82,19 +83,9 @@ public class VideoPhase implements RenderPhase {
         avutil.av_log_set_level(avutil.AV_LOG_ERROR);
     }
 
-    public enum ColorMode { COLOR, GRAYSCALE, BLACK_WHITE }
-
-    // GPU compositing mode against whatever's already in the screen framebuffer (the core
-    // visualisation). Each mode pairs a glBlendFunc/glBlendEquation with a matching adjustment
-    // to the colour the fragment shader outputs, so `alpha` keeps acting as an intensity dial
-    // for every mode, not just NORMAL — see the `uBlendMode` branch in FRAG and the switch in
-    // screenRender for the paired GL state. DARKEN/LIGHTEN use MIN/MAX equations, which ignore
-    // glBlendFunc factors entirely (per the GL spec), so their alpha-fade is baked into the
-    // shader output instead (mixing towards each equation's identity colour: white for MIN,
-    // black for MAX).
-    public enum BlendMode { NORMAL, ADD, MULTIPLY, SCREEN, DARKEN, LIGHTEN }
-
     public final BooleanParameter enabled = new BooleanParameter("Enabled", true);
+    public final RenderModeParameter mode = new RenderModeParameter("Mode", RenderMode.OVERLAY);
+    public final IndexRange indexRange = new IndexRange();
     public final DoubleParameter alpha = new DoubleParameter("Alpha", 0.0, 1.0, 0.5);
     public final EnumParameter<BlendMode> blendMode =
             new EnumParameter<>("Blend Mode", Arrays.asList(BlendMode.values()));
@@ -144,27 +135,12 @@ public class VideoPhase implements RenderPhase {
 
     private RenderActionQueue renderActions;
 
-    private ShaderProgram shader;
-    private Rectangle quad;
-    private TextureUnit texUnit;
-    private Uniform<Float> uAlpha;
-    private Uniform<Integer> uColorMode;
-    private Uniform<Boolean> uInvert;
-    private Uniform<Integer> uBlendMode;
-    private Uniform<Float> uAspect;
-    private Uniform<Float> uVigRadius;
-    private Uniform<Float> uVigDarkness;
-    private Uniform<Matrix4f> uTransform;
+    private TextureBakeRenderer renderer;
     private Texture videoTex;
-
-    // Updated via a resize listener rather than queried per-frame; used only to keep the
-    // vignette circular (not elliptical) on non-square windows.
-    private int windowWidth = 1;
-    private int windowHeight = 1;
-    private final ResizeListener resizeListener = (w, h) -> {
-        windowWidth = w;
-        windowHeight = h;
-    };
+    // Computed once per displayed frame (frameUpdate) and shared by every stamp that frame, so
+    // the transform's spins and animations advance once per frame however many passes draw.
+    private final Matrix4f placement = new Matrix4f();
+    private float aspect = 1f;
 
     private FFmpegFrameGrabber grabber;
     private Thread decodeThread;
@@ -179,77 +155,6 @@ public class VideoPhase implements RenderPhase {
     // Set by the decode thread when a frame doesn't fit a slot, so it is only logged once.
     private volatile boolean oversizeLogged;
 
-    // language=GLSL
-    private static final String VERT = """
-            #version 330 core
-            uniform mat4 uTransform;
-            in vec2 screenPosition;
-            in vec2 texturePosition;
-            out vec2 vTex;
-            void main() {
-                // Rectangle's UV mapping puts buffer row 0 at v=0 (screen bottom), but FFmpeg's
-                // decoded frames are top-down (row 0 = top scanline) — flip to compensate.
-                vTex = vec2(texturePosition.x, 1.0 - texturePosition.y);
-                // Moves the quad's corners in NDC space (translate/rotate/scale/shear) — the UVs
-                // above are untouched, so the video image itself isn't distorted, just placed.
-                gl_Position = uTransform * vec4(screenPosition, 0.0, 1.0);
-            }
-            """;
-
-    // language=GLSL
-    private static final String FRAG = """
-            #version 330 core
-            uniform sampler2D uVideo;
-            uniform float uAlpha;
-            uniform int uColorMode; // 0 = colour, 1 = greyscale, 2 = black & white
-            uniform bool uInvert;
-            uniform int uBlendMode; // 0 NORMAL, 1 ADD, 2 MULTIPLY, 3 SCREEN, 4 DARKEN, 5 LIGHTEN
-            uniform float uAspect;
-            uniform float uVigRadius;
-            uniform float uVigDarkness;
-            in vec2 vTex;
-            out vec4 fragColor;
-            void main() {
-                vec4 c = texture(uVideo, vTex);
-                vec3 rgb = c.rgb;
-                if (uColorMode == 1) {
-                    float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
-                    rgb = vec3(lum);
-                } else if (uColorMode == 2) {
-                    float lum = dot(rgb, vec3(0.299, 0.587, 0.114));
-                    rgb = vec3(step(0.5, lum));
-                }
-                if (uInvert) {
-                    rgb = vec3(1.0) - rgb;
-                }
-
-                vec2 centred = (vTex - 0.5) * vec2(uAspect, 1.0);
-                float vig = 1.0 - smoothstep(uVigRadius * 0.5, uVigRadius, length(centred));
-                rgb *= mix(1.0, vig, uVigDarkness);
-
-                // Fixed-function blending (glBlendFunc/glBlendEquation, set per-mode in
-                // screenRender) does the actual compositing against the framebuffer; here we
-                // only shape the colour handed to that blend stage so `uAlpha` still behaves as
-                // an intensity dial under every mode, not just NORMAL.
-                vec3 outColor;
-                float outAlpha = c.a * uAlpha;
-                if (uBlendMode == 1 || uBlendMode == 3) {
-                    // ADD, SCREEN — additive-style blendFuncs read no src alpha factor.
-                    outColor = rgb * outAlpha;
-                } else if (uBlendMode == 2 || uBlendMode == 4) {
-                    // MULTIPLY, DARKEN — fade towards white (the identity colour for both
-                    // GL_DST_COLOR*GL_ZERO multiply and the MIN equation) as alpha drops.
-                    outColor = mix(vec3(1.0), rgb, outAlpha);
-                } else if (uBlendMode == 5) {
-                    // LIGHTEN — fade towards black (the identity colour for the MAX equation).
-                    outColor = mix(vec3(0.0), rgb, outAlpha);
-                } else {
-                    outColor = rgb;
-                }
-                fragColor = vec4(outColor, outAlpha);
-            }
-            """;
-
     @Override
     public void init(RenderContext ctx) throws IOException {
         if (currentEntry == null) {
@@ -258,31 +163,8 @@ public class VideoPhase implements RenderPhase {
         }
         LOG.info("Playing video overlay: {}", currentEntry.file());
 
-        shader = ShaderProgram.compile(
-                ShaderSource.fromClass(VERT, VideoPhase.class),
-                ShaderSource.fromClass(FRAG, VideoPhase.class),
-                null);
-        shader.use(ctx);
-        uAlpha = shader.uniforms().get("uAlpha", Float.class);
-        uColorMode = shader.uniforms().get("uColorMode", Integer.class);
-        uInvert = shader.uniforms().get("uInvert", Boolean.class);
-        uBlendMode = shader.uniforms().get("uBlendMode", Integer.class);
-        uAspect = shader.uniforms().get("uAspect", Float.class);
-        uVigRadius = shader.uniforms().get("uVigRadius", Float.class);
-        uVigDarkness = shader.uniforms().get("uVigDarkness", Float.class);
-        uTransform = shader.uniforms().get("uTransform", Matrix4f.class);
-
-        ctx.addResizeListener(resizeListener);
-        java.awt.Rectangle win = ctx.getWindow();
-        windowWidth = win.width;
-        windowHeight = win.height;
-
-        texUnit = ctx.getResourceManager().nextTextureUnit();
-        texUnit.useInShader(shader, "uVideo");
-
-        quad = new Rectangle(ctx, "screenPosition", "texturePosition");
-        quad.getVertexArrayObject().bind(ctx);
-        quad.getVertexBufferObject().setup(shader);
+        renderer = new TextureBakeRenderer();
+        renderer.init(ctx);
 
         videoTex = new Texture();
         videoTex.setInternalFormat(GL_RGBA);
@@ -300,7 +182,7 @@ public class VideoPhase implements RenderPhase {
         videoWidth = grabber.getImageWidth();
         videoHeight = grabber.getImageHeight();
         // GPU storage allocated once here on the GL thread; every later frame reuses it via
-        // glTexSubImage2D (see screenRender), never reallocating.
+        // glTexSubImage2D (see frameUpdate), never reallocating.
         videoTex.generate(videoWidth, videoHeight, (ByteBuffer) null);
         uploadRing = new UploadRing(UploadRing.slotSizeFor(videoWidth, videoHeight));
 
@@ -535,68 +417,45 @@ public class VideoPhase implements RenderPhase {
         }
     }
 
+    /**
+     * Uploads the newest decoded frame, if one is ready, and computes this frame's placement.
+     * With no new frame the last upload is reused — which is also how playback naturally
+     * throttles to whatever the decoder can sustain.
+     */
     @Override
-    public void screenRender(RenderContext ctx) {
-        if (shader == null || !enabled.value) return;
-
-        texUnit.bind(videoTex);
+    public void frameUpdate(RenderContext ctx) {
+        if (renderer == null || !enabled.value) return;
+        renderer.setTexture(videoTex); // binds videoTex on the active unit for the upload
         uploadRing.uploadNewest(videoWidth, videoHeight);
-        // No new frame ready yet (decode thread hasn't kept up) — just redraw the last upload;
-        // this is also how playback naturally throttles to whatever the decoder can sustain.
-
-        shader.use(ctx);
-        texUnit.bind(videoTex);
-        uAlpha.set((float) alpha.value);
-        uColorMode.set(colorMode.getEnumeration().ordinal());
-        uInvert.set(invert.value);
-        uBlendMode.set(blendMode.getEnumeration().ordinal());
-        float aspect = windowHeight == 0 ? 1.0f : (float) windowWidth / windowHeight;
-        uAspect.set(aspect);
-        uVigRadius.set((float) vignetteRadius.value);
-        uVigDarkness.set((float) vignetteDarkness.value);
-        uTransform.set(transform.applyTo(new Matrix4f(), aspect));
-
-        glEnable(GL_BLEND);
-        applyBlendMode(blendMode.getEnumeration());
-        quad.getVertexArrayObject().bind(ctx);
-        quad.render(ctx);
-        // Reset to the GL default so later screen-pass phases aren't left with a MIN/MAX
-        // equation or a non-standard blendFunc from whichever mode was active this frame.
-        glBlendEquation(GL_FUNC_ADD);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDisable(GL_BLEND);
+        aspect = PhaseConfig.aspect(ctx);
+        transform.applyTo(placement.identity(), aspect);
     }
 
-    private static void applyBlendMode(BlendMode mode) {
-        switch (mode) {
-            case NORMAL -> {
-                glBlendEquation(GL_FUNC_ADD);
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            }
-            case ADD -> {
-                glBlendEquation(GL_FUNC_ADD);
-                glBlendFunc(GL_ONE, GL_ONE);
-            }
-            case MULTIPLY -> {
-                glBlendEquation(GL_FUNC_ADD);
-                glBlendFunc(GL_DST_COLOR, GL_ZERO);
-            }
-            case SCREEN -> {
-                glBlendEquation(GL_FUNC_ADD);
-                glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
-            }
-            case DARKEN -> {
-                // MIN/MAX equations ignore glBlendFunc factors entirely (GL spec) — the
-                // alpha-fade for these two modes is baked into the shader's output colour
-                // instead (see FRAG).
-                glBlendEquation(GL_MIN);
-                glBlendFunc(GL_ONE, GL_ONE);
-            }
-            case LIGHTEN -> {
-                glBlendEquation(GL_MAX);
-                glBlendFunc(GL_ONE, GL_ONE);
-            }
-        }
+    /** Stamps the current frame into the indexed buffer, every simulation step, in BUFFER/BOTH. */
+    @Override
+    public void indexedRender(RenderContext ctx) {
+        if (renderer == null || !enabled.value || !mode.inBuffer()) return;
+        stamp(ctx, TextureBakeRenderer.Output.INDEX);
+    }
+
+    /** Draws the current frame as a screen overlay in OVERLAY/BOTH. */
+    @Override
+    public void screenRender(RenderContext ctx) {
+        if (renderer == null || !enabled.value || !mode.onScreen()) return;
+        stamp(ctx, TextureBakeRenderer.Output.RGBA);
+    }
+
+    private void stamp(RenderContext ctx, TextureBakeRenderer.Output output) {
+        renderer.setTexture(videoTex);
+        renderer.setOutput(output)
+                .setTransform(placement)
+                // Decoded frames are top-down (row 0 = top scanline); the quad's UVs are bottom-up.
+                .setFlipY(true)
+                .setIndexRange(indexRange.low.value, indexRange.high.value)
+                .setColorShaping(colorMode.getEnumeration(), invert.value, aspect,
+                        vignetteRadius.value, vignetteDarkness.value)
+                .setBlend(blendMode.getEnumeration(), alpha.value)
+                .doRender(ctx);
     }
 
     @Override
@@ -607,7 +466,8 @@ public class VideoPhase implements RenderPhase {
         // (VideosLibraryNode) and ParamNode's children list allows duplicate names, which broke
         // path resolution (Videos/Video/... always found the picker, never this group).
         ContainerNode videoGroup = new ContainerNode("Playback");
-        videoGroup.withDescription("Alpha-blended full-screen video overlay, playing on loop for the whole session.");
+        videoGroup.withDescription("A video playing on loop for the whole session, drawn as an overlay, "
+                + "stamped into the flame, or both.");
         videoGroup.withUiHint(UiHint.DEFAULT_OPEN, "true");
         // Mirrors the "Video" picker's current thumbnail (see VideosLibraryNode) so the
         // currently-loaded video is visible from this panel too, without switching tabs.
@@ -624,7 +484,13 @@ public class VideoPhase implements RenderPhase {
         chapter.withUiHint(UiHint.HIDDEN, "true");
         chapter.withNoAnimate();
         position.withUiHint(UiHint.HIDDEN, "true");
+        mode.withDescription("How the video is drawn: as an overlay on top of the visualisation, "
+                + "stamped into the indexed render buffer on every step (so translate and blur "
+                + "carry it like the rest of the flame), or both. Blend Mode, Alpha, Color Mode, "
+                + "Invert and Vignette apply in both places.");
         videoGroup.addChild(enabled);
+        videoGroup.addChild(mode);
+        indexRange.addTo(videoGroup, mode);
         videoGroup.addChild(alpha);
         videoGroup.addChild(blendMode);
         videoGroup.addChild(colorMode);
@@ -665,11 +531,9 @@ public class VideoPhase implements RenderPhase {
     @Override
     public void dispose() {
         stopPlayback();
-        if (quad != null) quad.destroy();
-        if (shader != null) shader.dispose();
+        if (renderer != null) renderer.dispose();
         if (videoTex != null) videoTex.dispose();
         if (uploadRing != null) uploadRing.dispose();
-        if (texUnit != null) texUnit.dispose();
     }
 
     /**

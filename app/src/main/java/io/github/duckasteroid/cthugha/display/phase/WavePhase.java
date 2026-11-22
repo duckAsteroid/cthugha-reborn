@@ -157,7 +157,7 @@ public class WavePhase implements RenderPhase {
     @Override
     public void indexedRender(RenderContext ctx) {
         for (WaveEntry entry : entries.values()) {
-            if (entry.mode() != RenderMode.OVERLAY) entry.render(ctx, false);
+            if (entry.mode().inBuffer()) entry.render(ctx, false);
         }
     }
 
@@ -173,7 +173,7 @@ public class WavePhase implements RenderPhase {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         for (WaveEntry entry : entries.values()) {
-            if (entry.mode() != RenderMode.BUFFER) entry.render(ctx, true);
+            if (entry.mode().onScreen()) entry.render(ctx, true);
         }
         glDisable(GL_BLEND);
     }

@@ -65,7 +65,7 @@ elapsed time × Speed and each frame runs the whole steps due, 0 or more. Its ac
 starts half a step in, so when Speed matches the refresh rate vsync jitter still gives
 exactly one step per frame; after a stall at most `ceil(speed / refresh) + 1` steps run and
 the rest of the time is dropped. A frame that runs no step re-presents `renderTex` as it is.
-In-buffer (`BUFFER`/`BOTH`) waves, flashes and quotes therefore update at the step rate,
+In-buffer (`BUFFER`/`BOTH`) waves, flashes, quotes and video therefore update at the step rate,
 while the screen pass, including `OVERLAY` elements, runs every frame.
 
 ```
@@ -118,8 +118,9 @@ palette index N  →  red channel value  N / (entries − 1)
 pixelIndex       =  round(sampledValue * (entries − 1))
 ```
 
-Wave renderers default to `red = 1.0` (the last palette entry). Flash effects use the
-luma value of the source image mapped to `[0, 1]`, so bright pixels reach high palette
+Wave renderers default to `red = 1.0` (the last palette entry). Texture stamps (flash
+images, the video, baked quote text) use the luma of the source mapped onto the element's
+`Index Low`..`Index High` range (full range by default), so bright pixels reach high palette
 indices. Only fragments actually *emitted* by the geometry (LINE\_STRIP, filled arcs)
 overwrite pixels; everything else is unchanged.
 
@@ -209,8 +210,8 @@ DebugBeatsPhase → WorkPhase → [QrPhase if remote enabled]`.
 | Phase | Indexed | Screen | Actions registered |
 |---|---|---|---|
 | `WavePhase` | Renders wave geometry into renderTex (`BUFFER`/`BOTH` instances) | Renders wave geometry as an RGB overlay (`OVERLAY`/`BOTH` instances) | Cycle Audio |
-| `FlashPhase` | Bakes flash texture into renderTex | — | Flash Image, Flash White |
-| `VideoPhase` | — | Alpha-blends the looping video overlay onto the screen FBO | (video selection lives on the "Videos" tab, not as a general action) |
+| `FlashPhase` | Stamps a flash into renderTex once (`BUFFER`/`BOTH`) | Draws the flash in its own colours, held then faded (`OVERLAY`/`BOTH`) | Flash White (on the "Images" tab) |
+| `VideoPhase` | Stamps the current frame into renderTex every step (`BUFFER`/`BOTH`) | Blends the current frame onto the screen FBO (`OVERLAY`/`BOTH`) | (video selection lives on the "Videos" tab, not as a general action) |
 | `QuotePhase` | Bakes quote text (when `mode` is `BUFFER`/`BOTH`) | Renders quote overlay (when `mode` is `OVERLAY`/`BOTH`) | Show Quote, Toggle Quote Mode |
 | `NotifPhase` | — | Renders 3-second notification toast | — |
 | `DebugBeatsPhase` | — | Renders a beat-detector debug HUD (gated on the "Audio" tab's Debug Beats toggle) | — |
@@ -234,14 +235,14 @@ On each `indexedRender()` call it:
    append-only, so render order tracks the wave system's insertion order) against
    `cthugha.waveSystem.instances()`, disposing renderers for removed instances and
    building renderers for new ones
-3. Renders every entry whose `mode` is not `OVERLAY` (i.e. `BUFFER` or `BOTH`)
+3. Renders every entry whose mode draws into the buffer (`RenderMode.inBuffer()`:
+   `BUFFER` or `BOTH`)
 
-`screenRender()` then renders every entry whose `mode` is not `BUFFER` (i.e. `OVERLAY`
-or `BOTH`) as an alpha-blended RGB overlay on the screen FBO — the same GL draw call,
-issued a second time against the window framebuffer instead of `renderTex`, coloured by
-the instance's RGB `ColorParam` instead of its palette index. `RenderMode` (`BUFFER` /
-`OVERLAY` / `BOTH`, shared with `QuotePhase`) lets a wave draw into the indexed buffer
-(subject to blur/translate/fade), as a crisp always-on-top overlay, or both.
+`screenRender()` then renders every entry whose mode draws on screen
+(`RenderMode.onScreen()`: `OVERLAY` or `BOTH`) as an alpha-blended RGB overlay on the
+screen FBO — the same GL draw call, issued a second time against the window framebuffer
+instead of `renderTex`, coloured by the instance's RGB `ColorParam` instead of its palette
+index. See [Render modes](#render-modes).
 
 Each `WaveEntry.render(ctx, overlayPass)` picks its colour based on which pass called
 it:
@@ -262,27 +263,83 @@ thread.
 
 ---
 
+## Render modes
+
+Every visualisation element — each wave instance, the quote, flash images and the video —
+has a `RenderModeParameter` (an `EnumParameter<RenderMode>`) choosing where it draws:
+
+| Mode | `indexedRender()` (into `renderTex`) | `screenRender()` (onto the window) |
+|---|---|---|
+| `OVERLAY` | — | yes: crisp, immune to translate/blur |
+| `BUFFER` | yes: carried and faded by translate/blur | — |
+| `BOTH` | yes | yes |
+
+Phases ask the parameter `inBuffer()` / `onScreen()` in the matching pass.
+`bufferOnly(node)` / `overlayOnly(node)` set the remote UI's visible-when hint on a
+mode-specific dial (a wave's palette `index` vs its RGB `color`, a flash's `Hold`/`Fade`,
+an element's `Index Low`/`Index High`), so those dials must be siblings of the mode
+parameter. Defaults: waves and flash images `BUFFER`, the quote and the video `OVERLAY`.
+The interface phases (notifications, work spinner, beat debug HUD, QR code) are always
+overlays.
+
+`IndexRange` is the `Index Low` / `Index High` pair (fractions of the palette, default 0
+and 1) for elements that stamp a texture into the buffer: a stamped pixel's index is
+`mix(low, high, luma)`. `low = high` stamps a single entry; `low > high` reverses the
+mapping.
+
+### TextureBakeRenderer
+
+`TextureBakeRenderer` (`display/`) is the one draw path for every texture-based element:
+flash images, the video and baked quote text, into the buffer or onto the screen. Each
+`doRender()` draws a quad:
+
+1. **Placement**: the vertex shader applies `uTransform` (an NDC matrix from the element's
+   `TransformParams`; identity = full-screen stretch) and optionally flips V for top-down
+   sources (decoded video).
+2. **Colour shaping**: `ColorMode` (`COLOR` / `GRAYSCALE` / `BLACK_WHITE`), invert, then a
+   vignette darkening towards the edges. The defaults leave the colour unchanged.
+3. **Output**: `RGBA` keeps the shaped colour; `INDEX` writes
+   `mix(indexLow, indexHigh, luma(shaped))` to the red channel.
+4. **Blend**: `BlendMode` (`NORMAL`, `ADD`, `MULTIPLY`, `SCREEN`, `DARKEN`, `LIGHTEN`)
+   sets paired `glBlendFunc`/`glBlendEquation` state, and the shader shapes its output so
+   the source alpha × the stamp's alpha fades the stamp under every mode (`DARKEN`/
+   `LIGHTEN` use the `GL_MIN`/`GL_MAX` equations, which ignore blend-func factors, so their
+   fade mixes the output towards each equation's identity, 1 or 0). In the R16 buffer the
+   blend acts on the index value: `ADD` saturates at the last entry, `LIGHTEN` only raises
+   indices (dark parts of a source leave the flame alone), `DARKEN` only lowers them.
+   The renderer sets the blend state itself and restores the GL defaults (`FUNC_ADD`,
+   alpha-over, blending off) afterwards.
+
+Settings persist between draws, so each caller sets everything it relies on before each
+`doRender()`.
+
+---
+
 ## FlashPhase in detail
 
-`FlashPhase` uses `TextureBakeRenderer` to write a full-screen texture into the
-currently bound R16 FBO in one draw call:
+A flash is a one-shot event: an image picked on the "Images" tab (its picker, `Random`,
+the `I` key or a trigger) or `Flash White`. `FlashPhase` uploads each image once as real
+RGBA (bottom row first, keeping the PNG's alpha) on the GL thread after decoding it on a
+virtual thread, and keeps up to 48 uploaded textures in an LRU cache. Flash White is a 1×1
+white texture, so it stamps `Index High`.
 
-- **White flash**: a 1×1 RGBA texture with R=0xFF, A=0xFF. The normalised R value (1.0)
-  maps to the last palette entry. Uploaded once at init.
-- **Image flash**: the selected PNG file from `RandomImageSource` converted to RGBA where
-  `R = luma(pixel) / 255`, so bright parts of the image map to high palette indices.
-  Uploaded on demand on the GL thread.
+Each flash, by the Images tab's `Mode`:
 
-`TextureBakeRenderer`'s fragment shader outputs `vec4(s.r, 0, 0, s.a)` — it routes
-the source red channel directly to the R16 output and uses the alpha channel for
-transparency so partial-alpha pixels blend with the underlying content.
+- **`BUFFER`/`BOTH`**: stamped into `renderTex` once, on the next simulation step, as
+  `INDEX` output with `NORMAL` blend — after which translate and blur carry and fade it.
+- **`OVERLAY`/`BOTH`**: drawn every frame in its own colours, opacity from `FlashTimer`:
+  1 for `Hold` seconds (default 0.5), then falling linearly to 0 over `Fade` seconds
+  (default 1.0). A new flash restarts the timer.
+
+The Images tab's `Transform` (with its animations) places every flash. Its matrix is
+computed once per frame in `frameUpdate()`, so the animations run continuously and a
+buffer stamp lands wherever they are at that moment.
 
 ---
 
 ## QuotePhase in detail
 
-Quote rendering is controlled by a `mode` (`RenderMode`) parameter — the same
-`BUFFER` / `OVERLAY` / `BOTH` enum `WavePhase` uses for its wave instances:
+Quote rendering is controlled by a `Mode` parameter (see [Render modes](#render-modes)):
 
 **Overlay mode** (default, `mode = OVERLAY`):  
 `screenRender()` alpha-blends `StringRenderer` output over the palette-converted frame.
@@ -304,8 +361,11 @@ textFBO.unbind();
 
 // restore renderFBO and bake the RGBA text → palette indices
 glBindFramebuffer(GL_FRAMEBUFFER, savedFboId);
-textBaker.doRender(ctx);   // TextureBakeRenderer: r → R16 palette index
+textBaker.doRender(ctx);   // TextureBakeRenderer, INDEX output, identity transform
 ```
+
+The white quote text bakes as `Index High` and the 0.85-grey attribution as 85% of the way
+from `Index Low` to `Index High`.
 
 This keeps the `RenderPhase` interface clean: no phase ever holds a reference to
 `renderFBO` directly.
@@ -314,10 +374,16 @@ This keeps the `RenderPhase` interface clean: no phase ever holds a reference to
 
 ## VideoPhase in detail
 
-`VideoPhase` plays a single video file on loop as a full-screen (stretch-to-fill),
-alpha-blended **screen** overlay — it has no `indexedRender()` at all, since decoded
-video is real RGBA colour, not a palette index, so it belongs in the RGBA screen pass
-rather than the R16 indexed buffer. This is playback of local video files, not
+`VideoPhase` plays a single video file on loop, drawn by its `Mode` (see
+[Render modes](#render-modes)): as an overlay blended onto the screen (`OVERLAY`, the
+default), stamped into `renderTex` on **every** simulation step (`BUFFER`) so translate
+and blur carry it like the rest of the flame, or both. Both go through
+`TextureBakeRenderer` with the same `Transform`, colour shaping (`Color Mode`, `Invert`,
+`Vignette Radius`/`Darkness`), `Blend Mode` and `Alpha`; in the buffer the shaped frame's
+luma maps onto `Index Low`..`Index High` and the blend acts on the index. With `NORMAL`,
+each step mixes `index = mix(existing, video, Alpha)`, so the flame keeps running under
+the video whatever the video's frame rate; a paused video keeps stamping its held frame.
+This is playback of local video files, not
 recording or export — there is no encoder anywhere in the codebase.
 
 **Library**: `video/VideoLibrary` loads a manifest (`videos/manifest.json`, modelled
@@ -343,19 +409,16 @@ recycles any pending frame the GL thread never took, so only the newest frame is
 Each slot holds a whole frame at javacv's padded row stride (rows padded to at most a
 multiple of 64 pixels), sized from the video's width and height.
 
-**Upload/render**: `screenRender()` first releases in-flight slots whose fences have
+**Upload/render**: `frameUpdate()` (once per displayed frame, before the simulation
+steps) first releases in-flight slots whose fences have
 signalled (zero-timeout `glClientWaitSync`), then, if a frame is pending, binds the
 buffer and issues `glTexSubImage2D` from that slot's offset into `videoTex` (with
 `GL_UNPACK_ROW_LENGTH` set to the frame's stride) and fences it. The copy runs on the
 GPU, so no pixel data passes through the GL thread. `videoTex` is allocated in `init()`
-and reallocated only across a resolution change on `loadVideo`. It then draws a full-screen quad with a
-GLSL shader supporting colour mode (colour / greyscale / black-and-white), invert, a
-vignette, the same `TransformParams` zoom/rotation/spin/stretch/translation/shear/perspective
-convention used by `QuotePhase`/wave models, and a `BlendMode` (`NORMAL`, `ADD`,
-`MULTIPLY`, `SCREEN`, `DARKEN`, `LIGHTEN`) mapped to paired `glBlendFunc`/
-`glBlendEquation` state (`DARKEN`/`LIGHTEN` use the `GL_MIN`/`GL_MAX` equations, which
-ignore blend-func factors, so their alpha-fade is baked into the shader's output colour
-instead).
+and reallocated only across a resolution change on `loadVideo`. `frameUpdate()` also
+computes the transform's matrix once, so every stamp that frame (each step's buffer stamp
+and the overlay) shares one placement. When `Enabled` is off nothing is uploaded or
+drawn.
 
 **Switching videos**: `loadVideo(VideoEntry)` is callable from any thread — it blocks
 to tear down the old decode thread/grabber off the GL thread, then marshals only the
@@ -484,7 +547,7 @@ CthughaWindow
         │                            instance in cthugha.waveSystem; spectrum-family
         │                            entries keep 2 GL analysers each — index + RGB)
         ├── FlashPhase              (owns TextureBakeRenderer + flash textures)
-        ├── VideoPhase              (owns videoTex + a virtual FFmpeg decode thread)
+        ├── VideoPhase              (owns TextureBakeRenderer + videoTex + a virtual FFmpeg decode thread)
         ├── QuotePhase              (owns 2 StringRenderers + text FBO + TextureBakeRenderer)
         ├── NotifPhase              (owns 1 StringRenderer)
         ├── DebugBeatsPhase         (owns 1 StringRenderer)

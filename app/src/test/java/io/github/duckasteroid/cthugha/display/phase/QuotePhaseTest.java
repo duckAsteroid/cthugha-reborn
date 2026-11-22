@@ -30,7 +30,7 @@ class QuotePhaseTest {
     @Test
     void registerActionsAddsFourEntries() {
         long count = group.getChildren().count();
-        assertEquals(4, count, "Toggle Quote Mode, Mode, Transform, Duration");
+        assertEquals(6, count, "Toggle Quote Mode, Mode, Index Low, Index High, Transform, Duration");
     }
 
     @Test

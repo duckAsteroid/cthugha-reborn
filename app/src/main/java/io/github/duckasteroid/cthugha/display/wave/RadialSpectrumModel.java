@@ -3,6 +3,7 @@ package io.github.duckasteroid.cthugha.display.wave;
 import io.github.duckasteroid.cthugha.params.ColorParam;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.RenderMode;
+import io.github.duckasteroid.cthugha.params.RenderModeParameter;
 import io.github.duckasteroid.cthugha.params.transform.TransformParams;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
@@ -11,11 +12,10 @@ import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 import org.joml.Vector4f;
 
-import java.util.Arrays;
 
 public class RadialSpectrumModel extends ParamNode {
     public BooleanParameter enabled = new BooleanParameter("enabled", true);
-    public EnumParameter<RenderMode> mode = new EnumParameter<>("mode", Arrays.asList(RenderMode.values()), RenderMode.BUFFER);
+    public RenderModeParameter mode = new RenderModeParameter("mode", RenderMode.BUFFER);
     public IntegerParameter repeats = new IntegerParameter("repeats", 1, 8, 1);
 
     /** Palette index (0-1, normalised) at the inward tip of the filled shape -- used in BUFFER/BOTH. */
@@ -66,24 +66,24 @@ public class RadialSpectrumModel extends ParamNode {
         repeats.withDescription("Number of times the full spectrum is tiled around the circle. Each successive tile alternates direction so bass and treble meet at the seams, giving rotational symmetry (2 = mirrored halves, 4 = four symmetric quadrants).");
         innerColor.withDescription("Palette index (as a fraction of the palette size) at the inward tip of the " +
                 "filled shape, used when Mode is BUFFER or BOTH.");
-        innerColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(innerColor);
         innerColorRgb.withDescription("RGB colour at the inward tip of the filled shape, used when Mode is OVERLAY or BOTH.");
-        innerColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(innerColorRgb.withColorControl());
         baseColor.withDescription("Palette index (as a fraction of the palette size) at the base circle -- the " +
                 "midpoint of the fill gradient, used when Mode is BUFFER or BOTH.");
-        baseColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(baseColor);
         baseColorRgb.withDescription("RGB colour at the base circle -- the midpoint of the fill gradient, used when Mode is OVERLAY or BOTH.");
-        baseColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(baseColorRgb.withColorControl());
         outerColor.withDescription("Palette index (as a fraction of the palette size) at the outward tip of the " +
                 "filled shape, used when Mode is BUFFER or BOTH.");
-        outerColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(outerColor);
         outerColorRgb.withDescription("RGB colour at the outward tip of the filled shape, used when Mode is OVERLAY or BOTH.");
-        outerColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(outerColorRgb.withColorControl());
         peakColor.withDescription("Palette index (as a fraction of the palette size) used for the smooth " +
                 "peak-hold line, used when Mode is BUFFER or BOTH.");
-        peakColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(peakColor);
         peakColorRgb.withDescription("RGB colour used for the smooth peak-hold line, used when Mode is OVERLAY or BOTH.");
-        peakColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(peakColorRgb.withColorControl());
         showBars.withDescription("Shows or hides the filled spectrum shape (sets its colour alpha to 1.0/0.0).");
         showPeakTicks.withDescription("Shows or hides the peak-hold line (sets the peak colour alpha to 1.0/0.0).");
         transform.withDescription("Position, scale, rotation and shear applied to the radial spectrum.");

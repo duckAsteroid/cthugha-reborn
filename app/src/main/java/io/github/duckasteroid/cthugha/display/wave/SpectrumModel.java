@@ -3,6 +3,7 @@ package io.github.duckasteroid.cthugha.display.wave;
 import io.github.duckasteroid.cthugha.params.ColorParam;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.RenderMode;
+import io.github.duckasteroid.cthugha.params.RenderModeParameter;
 import io.github.duckasteroid.cthugha.params.transform.TransformParams;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
@@ -24,7 +25,7 @@ public class SpectrumModel extends ParamNode {
     public enum Position { BOTTOM, TOP, LEFT, RIGHT }
 
     public BooleanParameter enabled = new BooleanParameter("enabled", true);
-    public EnumParameter<RenderMode> mode = new EnumParameter<>("mode", Arrays.asList(RenderMode.values()), RenderMode.BUFFER);
+    public RenderModeParameter mode = new RenderModeParameter("mode", RenderMode.BUFFER);
     public EnumParameter<Position> position = new EnumParameter<>("position", Arrays.asList(Position.values()));
 
     /** Palette index (0-1, normalised) at the base of each bar -- used in BUFFER/BOTH. */
@@ -73,19 +74,19 @@ public class SpectrumModel extends ParamNode {
                 "before this preset repositions the whole row.");
         barColorLow.withDescription("Palette index (as a fraction of the palette size) at the base of each " +
                 "bar, used when Mode is BUFFER or BOTH.");
-        barColorLow.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(barColorLow);
         barColorLowRgb.withDescription("RGB colour at the base of each bar, used when Mode is OVERLAY or BOTH.");
-        barColorLowRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(barColorLowRgb.withColorControl());
         barColorHigh.withDescription("Palette index (as a fraction of the palette size) at the tip of each " +
                 "bar, used when Mode is BUFFER or BOTH.");
-        barColorHigh.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(barColorHigh);
         barColorHighRgb.withDescription("RGB colour at the tip of each bar, used when Mode is OVERLAY or BOTH.");
-        barColorHighRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(barColorHighRgb.withColorControl());
         peakColor.withDescription("Palette index (as a fraction of the palette size) used for the peak-hold " +
                 "tick marks drawn above each bar, used when Mode is BUFFER or BOTH.");
-        peakColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(peakColor);
         peakColorRgb.withDescription("RGB colour used for the peak-hold tick marks, used when Mode is OVERLAY or BOTH.");
-        peakColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(peakColorRgb.withColorControl());
         showBars.withDescription("Shows or hides the bars (sets their colour alpha to 1.0/0.0).");
         showPeakTicks.withDescription("Shows or hides the peak-hold tick marks (sets the peak colour alpha to 1.0/0.0).");
         transform.withDescription("Position, scale, rotation and shear applied to the spectrum bars, on top of the Position preset above.");

@@ -3,6 +3,7 @@ package io.github.duckasteroid.cthugha.display.wave;
 import io.github.duckasteroid.cthugha.params.ColorParam;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.RenderMode;
+import io.github.duckasteroid.cthugha.params.RenderModeParameter;
 import io.github.duckasteroid.cthugha.params.transform.TransformParams;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
@@ -15,7 +16,7 @@ import java.util.Arrays;
 
 public class RadialClockModel extends ParamNode {
     public BooleanParameter enabled = new BooleanParameter("enabled", true);
-    public EnumParameter<RenderMode> mode = new EnumParameter<>("mode", Arrays.asList(RenderMode.values()), RenderMode.BUFFER);
+    public RenderModeParameter mode = new RenderModeParameter("mode", RenderMode.BUFFER);
     public EnumParameter<RadialClockAnalyser.GrowthMode> growthMode =
             new EnumParameter<>("growthMode", Arrays.asList(RadialClockAnalyser.GrowthMode.values()));
     public IntegerParameter repeats = new IntegerParameter("repeats", 1, 8, 1);
@@ -91,17 +92,17 @@ public class RadialClockModel extends ParamNode {
         innerDepth.withDescription("Maximum inward contraction at full magnitude (used by INWARD and BOTH).");
         innerColor.withDescription("Palette index (as a fraction of the palette size) at the deepest possible " +
                 "inward extent, used when Mode is BUFFER or BOTH.");
-        innerColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(innerColor);
         innerColorRgb.withDescription("RGB colour at the deepest possible inward extent, used when Mode is OVERLAY or BOTH.");
-        innerColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(innerColorRgb.withColorControl());
         baseColor.withDescription("Palette index (as a fraction of the palette size) at the resting ring radius, used when Mode is BUFFER or BOTH.");
-        baseColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(baseColor);
         baseColorRgb.withDescription("RGB colour at the resting ring radius, used when Mode is OVERLAY or BOTH.");
-        baseColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(baseColorRgb.withColorControl());
         outerColor.withDescription("Palette index (as a fraction of the palette size) at the furthest possible outward extent, used when Mode is BUFFER or BOTH.");
-        outerColor.withVisibleWhen("mode", RenderMode.BUFFER.name(), RenderMode.BOTH.name());
+        mode.bufferOnly(outerColor);
         outerColorRgb.withDescription("RGB colour at the furthest possible outward extent, used when Mode is OVERLAY or BOTH.");
-        outerColorRgb.withColorControl().withVisibleWhen("mode", RenderMode.OVERLAY.name(), RenderMode.BOTH.name());
+        mode.overlayOnly(outerColorRgb.withColorControl());
         transform.withDescription("Position, scale, rotation and shear applied to the radial clock.");
     }
 

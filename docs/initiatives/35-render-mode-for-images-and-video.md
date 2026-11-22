@@ -1,8 +1,11 @@
 ---
 type: feature
-status: designed
+status: done
 updated: 2026-11-22
 docs: [CLAUDE.md, docs/RENDERING_PIPELINE.md]
+docs_impact:
+  - CLAUDE.md
+  - docs/RENDERING_PIPELINE.md
 ---
 # Render mode for images and video
 
@@ -23,14 +26,22 @@ _None._
 
 ## Decisions
 
-- **Q1** A timed flash. In OVERLAY, an image is still a one-shot event: it gets two new dials in the Images tab, `Hold` and `Fade`, both in seconds. A new pick restarts the timer. No "forever" value and no persistent image layer, so a trigger such as "on each kick, flash a random image" behaves the same in every mode. In BOTH, the image stamps into the buffer once and also shows as the timed overlay.
-- **Q2** Luma, remapped into an index range. A pixel's index is `mix(Index Low, Index High, luma)`. Video, images (including Flash White) and quotes each get their own `Index Low`/`Index High` dials, which default to the full range (first to last entry), so existing looks are unchanged. The remap lives in `TextureBakeRenderer` (two uniforms), which all three already bake through. Nearest-palette-colour was rejected: 54 of the 73 shipped palettes aren't brightness ramps, so neighbouring video colours would land on far-apart indices and blur would average them into unrelated colours.
-- **Q3** On every simulation step, weighted by the video's existing `Alpha`: `index = mix(existing, video, Alpha)`. The flame keeps running under the video, and the video keeps bleeding in. It behaves the same whatever the video's frame rate, and a paused video acts as a constant source. Alpha 1.0 overwrites the buffer completely. Rejected: stamping only when a new frame arrives, which strobes between crisp and smeared at a rate set by the video fps and the Speed setting. Implementation note: the newest-frame upload (`UploadRing.uploadNewest`, currently in `screenRender`) moves to `frameUpdate`, so the steps see the newest frame.
-- **Q4.1** One shared Blend Mode for both the overlay and the buffer. Each of the six modes uses the same GL blend state on the R16 buffer that `VideoPhase.applyBlendMode` uses on RGB, so it acts on the index value. NORMAL is the Alpha mix from Q3. ADD adds and saturates at the last entry. LIGHTEN/DARKEN are max/min of indices, with the Alpha fade worked into the shader output the same way the overlay does it. MULTIPLY/SCREEN are their index-space equivalents. The buffer bake sets its blend state explicitly, because `TextureBakeRenderer` sets none of its own. Rejected for now: a separate `Buffer Blend` dial, which would be needed only for BOTH mode with a different blend in each place; it can be added later without breaking saved configs. Also rejected: keeping Blend Mode overlay-only, which would lose LIGHTEN, where dark video leaves the flame alone and bright video burns in.
-- **Q4.2** All three apply in the buffer. The buffer path reuses the video shader's colour shaping (Color Mode, then Invert, then Vignette; `VideoPhase` FRAG), and then computes `index = mix(Index Low, Index High, luma(shaped))`. COLOR and GRAYSCALE give the same result in the buffer. BLACK_WHITE stamps a two-entry stencil (Low/High). Invert swaps which end of the range is dark. Vignette fades the edges toward `Index Low`, so with LIGHTEN or ADD a full-screen video melts into the flame instead of stamping a hard-edged rectangle.
-- **Q5** Yes: one `Transform` (`TransformParams`, with its Animations) on the Images tab, shared by every image and Flash White. It applies to the buffer stamp, sampled once when the stamp happens (with animations running, each flash lands at a different angle or position), and to the overlay flash on every frame of its Hold + Fade. `TextureBakeRenderer` gets a `uTransform` uniform in its vertex shader. Quotes pass the identity matrix, because they place their text when drawing it offscreen. The Transform's defaults reproduce today's full-screen stretch. Outside the transformed quad the buffer is untouched. Not included: a "keep aspect" toggle (Stretch X/Y can compensate by hand).
-- **Q6** Share as much as possible and make it generic. (1) One bake path: `TextureBakeRenderer` grows into the single RGBA → buffer stamp used by quotes, images and video. It carries the Index Low/High remap (Q2), the `uTransform` (Q5), explicit per-Blend-Mode GL state with the Alpha fade (Q4.1), and an optional colour-shaping stage (Color Mode, Invert, Vignette; Q4.2) that moves out of `VideoPhase`'s FRAG, so the overlay and the buffer share one shaping implementation. (2) One mode helper: the `Mode` (`RenderMode`) parameter, its default, the `withVisibleWhen` hints on buffer-only and overlay-only dials, and the "stamp in `indexedRender` when BUFFER/BOTH, draw in `screenRender` when OVERLAY/BOTH" dispatch live in shared code. Quotes, images, video and the wave models all use it, instead of each writing its own switch (`QuotePhase.java:133,164`; `OscilloscopeModel.java:24,57-59` and the other wave models). Its exact shape (a base class, a composed node, or a helper) is left to the implementer.
-- **Q7** Defaults chosen so nothing looks different until changed. Images: Mode `BUFFER`, `Hold` 0.5 s, `Fade` 1.0 s, Index Low/High = full range, Transform = identity. Video: Mode `OVERLAY`, Index Low/High = full range. Quotes: Mode `OVERLAY` (unchanged, now an explicit default), Index Low/High = full range. Waves: `BUFFER` (unchanged). No `LegacyValues` migration: a config saved before this change has no keys for the new parameters, so loading it leaves them at their current values (`ScreenConfigParams.applyValues`), the same as for any parameter added later.
+- **Q1 Images as an overlay are a timed flash.** An image stays a one-shot event in every mode. In OVERLAY/BOTH it shows in its own colours, fully opaque for `Hold` seconds (default 0.5), then fades out over `Fade` seconds (default 1.0). A new pick restarts the timer. In BOTH it also stamps into the buffer once.
+- **Q2 Luma remapped into an index range.** A stamped pixel's index is `mix(Index Low, Index High, luma)`. Video, images (including Flash White) and quotes each have their own `Index Low`/`Index High`, which default to the full range.
+- **Q3 Video stamps into the buffer on every simulation step**, weighted by its `Alpha` (`index = mix(existing, video, Alpha)` under NORMAL). The newest-frame upload runs in `frameUpdate`, before the steps.
+- **Q4.1 One shared Blend Mode** for the overlay and the buffer. Each mode uses the same GL blend state in both places, so in the buffer it acts on the index value (ADD saturates at the last entry; LIGHTEN/DARKEN are max/min of indices).
+- **Q4.2 Color Mode, Invert and Vignette apply in the buffer too**, before the luma → index conversion.
+- **Q5 The Images tab has one `Transform`** with Animations, shared by every image and Flash White, used by both the buffer stamp and the overlay. Quotes bake with the identity matrix.
+- **Q6 Shared as much as possible.** `TextureBakeRenderer` is the single draw path for flash images, the video and baked quote text, into the buffer (`INDEX` output) or onto the screen (`RGBA` output): placement, colour shaping, index range and blend state. `RenderModeParameter` holds every element's mode (all five wave models, the quote, images, video) with the `inBuffer()`/`onScreen()` dispatch and the `bufferOnly`/`overlayOnly` visible-when hints.
+- **Q7 Defaults leave every look unchanged.** Images `BUFFER`, video `OVERLAY`, quotes `OVERLAY` (now explicit), waves `BUFFER`; full index ranges; identity image transform. No `LegacyValues` migration: an older config leaves the new parameters at their current values, as for any added parameter.
+
+### Implementation decisions
+
+- `TextureBakeRenderer` also draws the RGBA overlays (video, image flashes), so the overlay and the buffer share one shader, not just its colour-shaping code. `VideoPhase`'s own shader is gone; `BlendMode` and `ColorMode` are top-level enums in `display/`, with `BlendMode.applyGlState()`/`resetGlState()`.
+- Image flashes upload real RGBA (keeping the PNG's alpha) instead of luma-in-red; the shader computes luma. No shipped image has transparency, so buffer flashes look the same.
+- `FlashPhase` and `VideoPhase` compute their transform matrix once per frame in `frameUpdate`, so animations advance in real time however many passes draw, and a buffer flash lands wherever they are at that moment.
+- The hold/fade curve is `FlashTimer` (no GL), unit tested.
+- The shared mode helper is a parameter subclass (`RenderModeParameter extends EnumParameter<RenderMode>`) plus `RenderMode.inBuffer()`/`onScreen()`; the index dials are `IndexRange`. Parameter names are unchanged (`mode` on waves, `Mode` on the quote), so saved configs still load.
 
 ## Open questions
 
@@ -47,3 +58,12 @@ _None._
 - Quotes, images, video and all five wave models get their `Mode` parameter, its visible-when hints and the indexed/screen dispatch from one shared helper.
 - Saving and loading a screen config round-trips the new parameters.
 - Unit tests cover the index remap, the hold/fade timing and the mode dispatch.
+
+## Appendix: Rejected alternatives
+
+- **Overlay images as a persistent layer** (or a "forever" Hold), like video: the picker would mean "flash" in one mode and "show" in another, and beat-triggered flashes would hard-swap the image.
+- **Nearest-palette-colour conversion** for video: 54 of the 73 shipped palettes aren't brightness ramps, so neighbouring video colours would land on far-apart indices and blur would average them into unrelated colours.
+- **Stamping video only when a new frame arrives**: strobes between crisp and smeared at a rate set by the video's fps and the Speed setting; an opaque stamp every step shows raw video with no smear.
+- **A separate `Buffer Blend` dial**: only needed for BOTH with a different blend in each place; it can be added later without breaking saved configs. Keeping Blend Mode overlay-only would lose LIGHTEN, where dark video leaves the flame alone.
+- **A "keep aspect" toggle** for images: Stretch X/Y can compensate by hand.
+- **Per-phase mode handling**: each phase writing its own switch and visible-when hints, as before.
