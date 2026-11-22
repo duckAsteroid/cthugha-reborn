@@ -67,6 +67,10 @@ import java.util.stream.Collectors;
 
 import com.asteroid.duck.opengl.util.Monitor;
 
+import static org.lwjgl.glfw.GLFW.GLFW_AUTO_ICONIFY;
+import static org.lwjgl.glfw.GLFW.GLFW_FALSE;
+import static org.lwjgl.glfw.GLFW.glfwGetCurrentContext;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowAttrib;
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL13.GL_TEXTURE0;
 import static org.lwjgl.opengl.GL13.glActiveTexture;
@@ -287,6 +291,10 @@ public class CthughaWindow extends GLWindow {
 
     @Override
     public void init() throws IOException {
+        // GLFW minimises a fullscreen window whenever it loses focus (GLFW_AUTO_ICONIFY defaults
+        // on), so clicking another window — e.g. on a second monitor — would hide the visuals.
+        // render-core doesn't expose the window handle, but its context is current here.
+        glfwSetWindowAttrib(glfwGetCurrentContext(), GLFW_AUTO_ICONIFY, GLFW_FALSE);
         java.awt.Rectangle win = getWindow();
         // Render buffer follows the output's shape, capped (see RenderSize); rebuilt on resize.
         Dimension renderSize = renderSizeFor(win.width, win.height);
