@@ -44,6 +44,7 @@ Planned work for Cthugha Reborn: features, fixes, performance and tooling for th
 | 30 | [Save both morph slots in screen configs](30-save-both-morph-slots-in-screen-configs.md) | feature | draft | — | 0 | — |
 | 33 | [Choose the GPU and windowing platform, with native Wayland support](33-choose-the-gpu-and-windowing-platform-with-native-wayland-su.md) | feature | draft | — | 1 | — |
 | 34 | [Save animation stacks as named, reusable packages](34-save-animation-stacks-as-named-reusable-packages.md) | feature | draft | — | 0 | — |
+| 35 | [Render mode for images and video](35-render-mode-for-images-and-video.md) | feature | designed | ✅ ready | 0 | — |
 
 ### Dependencies
 
@@ -66,6 +67,7 @@ flowchart RL
   n30["✏️ 30 Save both morph slots in screen configs"]
   n33["✏️ 33 Choose the GPU and windowing platform, with native Wayland support"]
   n34["✏️ 34 Save animation stacks as named, reusable packages"]
+  n35["🟢 35 Render mode for images and video"]
   n1["✅ <s>1 Size the internal render buffer from the display at a chosen resolution</s>"]
   n8["✅ <s>8 Make the flame simulation independent of display frame rate</s>"]
   n3["✅ <s>3 Update all dependencies to their latest releases</s>"]
@@ -96,6 +98,7 @@ flowchart RL
   click n30 href "30-save-both-morph-slots-in-screen-configs.md"
   click n33 href "33-choose-the-gpu-and-windowing-platform-with-native-wayland-su.md"
   click n34 href "34-save-animation-stacks-as-named-reusable-packages.md"
+  click n35 href "35-render-mode-for-images-and-video.md"
   click n1 href "01-cap-the-internal-render-resolution-at-high-window-sizes.md"
   click n8 href "08-make-the-flame-simulation-independent-of-display-frame-rate.md"
   click n3 href "03-update-all-dependencies-to-their-latest-releases.md"
