@@ -54,6 +54,8 @@ import java.util.stream.StreamSupport;
 public class GeneratorRegistry extends ParamNode implements RestoreAware {
 
     private static final Logger LOG = LoggerFactory.getLogger(GeneratorRegistry.class);
+    /** The main table's registry name, {@code Tab/Translate Source}. */
+    public static final String MAIN_NAME = "Translate Source";
     private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     private final List<TabGenerator> generators;
@@ -83,7 +85,17 @@ public class GeneratorRegistry extends ParamNode implements RestoreAware {
     }
 
     public GeneratorRegistry(TabStore tabStore) {
-        super("Translate Source");
+        this(MAIN_NAME, tabStore, null);
+    }
+
+    /**
+     * @param name             the node's name (and path segment)
+     * @param tabStore         the shared preset library, or {@code null} for no Presets/Save
+     * @param defaultGenerator simple class name of the generator selected at start, or
+     *                         {@code null} for the first in alphabetical order
+     */
+    public GeneratorRegistry(String name, TabStore tabStore, String defaultGenerator) {
+        super(name);
         withUiHint(UiHint.ICON, "layers");
 
         generators = StreamSupport
@@ -94,7 +106,14 @@ public class GeneratorRegistry extends ParamNode implements RestoreAware {
         List<String> names = generators.stream()
                 .map(g -> g.getClass().getSimpleName())
                 .collect(Collectors.toList());
-        generatorSelector = new EnumParameter<>("Generator", names);
+        if (defaultGenerator != null) {
+            for (int i = 0; i < generators.size(); i++) {
+                if (names.get(i).equals(defaultGenerator)) {
+                    selectedIndex = i;
+                }
+            }
+        }
+        generatorSelector = new EnumParameter<>("Generator", names, names.get(selectedIndex));
         generatorSelector.withUiHint(UiHint.CONTROL_TYPE, UiHint.LIST);
         generatorSelector.withUiHint(UiHint.ICON, "cpu");
         generatorSelector.withDescription("Selects which translation-table generator (Spiral, "
@@ -109,10 +128,13 @@ public class GeneratorRegistry extends ParamNode implements RestoreAware {
         generators.forEach(g -> collectValues(g, generatorValues));
         generatorValues.forEach(AbstractValue::withNoAnimate);
 
-        selected = generators.get(0);
+        selected = generators.get(selectedIndex);
 
         if (tabStore != null) {
-            presetsNode = new AllPresetsNode(tabStore, generators);
+            presetsNode = new AllPresetsNode(tabStore, generators, this);
+            presetsNode.setOnRefreshed(() -> {
+                if (onTreeChanged != null) onTreeChanged.run();
+            });
             saveName = new StringParameter("Save Name", "");
             saveName.withNoPersist();
             saveName.withDescription("Name to save the current generator's parameters under. "
@@ -291,15 +313,14 @@ public class GeneratorRegistry extends ParamNode implements RestoreAware {
     private AbstractAction buildSaveAction(TabStore tabStore) {
         AbstractAction save = new AbstractAction("Save", ctx -> {
             if (ctx instanceof TabActionContext tctx) {
-                TabGenerator sel = tctx.registry().getSelected();
+                TabGenerator sel = getSelected();
                 if (sel == null) { tctx.notify("no translation active"); return; }
                 String typed = saveName.getValue().trim();
                 String name = typed.isEmpty()
                         ? sel.getClass().getSimpleName() + "_" + LocalDateTime.now().format(TIMESTAMP)
                         : typed;
                 try {
-                    tabStore.save(sel, name, tctx.currentBuffer(), tctx.resolution());
-                    if (presetsNode != null) presetsNode.refresh();
+                    tabStore.save(sel, name, tctx.tableFor(this).currentBuffer(), tctx.resolution());
                     saveName.setValue("");
                     tctx.notify("saved: " + name);
                 } catch (IOException e) {

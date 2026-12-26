@@ -15,14 +15,18 @@ import java.util.stream.Collectors;
  * generator. Generators with no saved presets are omitted. Each generator that has presets
  * appears as a sub-container named by its simple class name.</p>
  *
- * <p>Call {@link #refresh()} after any save or delete.</p>
+ * <p>It refreshes itself after every save or delete in the {@link TabStore}, whichever
+ * registry made it, and then runs the {@link #setOnRefreshed} callback. Each preset's Load
+ * targets the registry this node belongs to.</p>
  */
 public class AllPresetsNode extends ParamNode {
 
     private final TabStore store;
     private final List<TabGenerator> generators;
+    private final GeneratorRegistry registry;
+    private volatile Runnable onRefreshed = () -> {};
 
-    public AllPresetsNode(TabStore store, List<TabGenerator> generators) {
+    public AllPresetsNode(TabStore store, List<TabGenerator> generators, GeneratorRegistry registry) {
         super("Presets");
         withUiHint(UiHint.ICON, "bookmark");
         withDescription("Every saved translation-table preset across all generators, grouped "
@@ -30,17 +34,27 @@ public class AllPresetsNode extends ParamNode {
         withNoStructureHash();
         this.store = store;
         this.generators = generators;
+        this.registry = registry;
         refresh();
+        store.addChangeListener(() -> {
+            refresh();
+            onRefreshed.run();
+        });
     }
 
-    public void refresh() {
+    /** Runs after a store change has refreshed this node (e.g. to broadcast a tree change). */
+    public void setOnRefreshed(Runnable r) {
+        onRefreshed = r != null ? r : () -> {};
+    }
+
+    public synchronized void refresh() {
         List<Node> current = getChildren().collect(Collectors.toList());
         current.forEach(this::removeChild);
         for (TabGenerator gen : generators) {
             List<TabConfig> configs = store.listFor(gen);
             if (!configs.isEmpty()) {
                 ContainerNode genNode = new ContainerNode(gen.getClass().getSimpleName());
-                configs.forEach(cfg -> genNode.addChild(new TabConfigNode(cfg, gen, this::refresh)));
+                configs.forEach(cfg -> genNode.addChild(new TabConfigNode(cfg, gen, registry)));
                 addChild(genNode);
             }
         }

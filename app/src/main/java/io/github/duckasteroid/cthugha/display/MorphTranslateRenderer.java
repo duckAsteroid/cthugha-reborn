@@ -14,7 +14,10 @@ import java.util.function.DoubleSupplier;
 /**
  * The translate pass, blending two translation maps: each output pixel samples {@code tex} at a
  * source position interpolated between map A's and map B's by {@code mix} (see
- * {@link io.github.duckasteroid.cthugha.tab.TableMorph}).
+ * {@link io.github.duckasteroid.cthugha.tab.TableMorph}), then displaced further by the pulse
+ * layer's map weighted by its amount (see {@link io.github.duckasteroid.cthugha.tab.PulseLayer}):
+ * {@code src = dst + mix(dA, dB, mix) + amount × dPulse}. At amount 0 the result is exactly the
+ * morph's.
  *
  * <p>Replaces render-core's {@code TranslateTextureRenderer}, which reads a single map. The maps
  * are RG16UI tables of absolute source coordinates. Rather than interpolating coordinates
@@ -23,8 +26,8 @@ import java.util.function.DoubleSupplier;
  * map doesn't sweep across the middle of the screen. At {@code mix} 0 or 1 the result is exactly
  * that map's source texel.
  *
- * <p>The two maps are read from texture units the caller owns and rebinds as slot textures
- * rotate; {@link Bake} writes the same blend out as a plain table.
+ * <p>The maps are read from texture units the caller owns and rebinds as slot textures
+ * rotate; {@link Bake} writes the A/B blend (without the pulse) out as a plain table.
  */
 public class MorphTranslateRenderer extends AbstractPassthruRenderer {
 
@@ -57,14 +60,25 @@ public class MorphTranslateRenderer extends AbstractPassthruRenderer {
                 return clamp(ivec2(texCoords * vec2(size)), ivec2(0), size - 1);
             }
 
-            ivec2 morphedSource(ivec2 dst) {
+            // A map's displacement at dst (source - destination), the shorter way round the buffer.
+            vec2 displacement(usampler2D map, ivec2 dst) {
+                vec2 sizeF = vec2(textureSize(map, 0));
+                return shortestDelta(vec2(texelFetch(map, dst, 0).rg) - vec2(dst), sizeF);
+            }
+
+            vec2 morphedDisplacement(ivec2 dst) {
+                return mix(displacement(mapA, dst), displacement(mapB, dst), mixAmount);
+            }
+
+            // The source texel for dst displaced by d, wrapped onto the buffer.
+            ivec2 sourceAt(ivec2 dst, vec2 d) {
                 ivec2 size = textureSize(mapA, 0);
-                vec2 sizeF = vec2(size);
-                vec2 dstF = vec2(dst);
-                vec2 dA = shortestDelta(vec2(texelFetch(mapA, dst, 0).rg) - dstF, sizeF);
-                vec2 dB = shortestDelta(vec2(texelFetch(mapB, dst, 0).rg) - dstF, sizeF);
-                ivec2 src = ivec2(round(dstF + mix(dA, dB, mixAmount)));
+                ivec2 src = ivec2(round(vec2(dst) + d));
                 return ((src % size) + size) % size;
+            }
+
+            ivec2 morphedSource(ivec2 dst) {
+                return sourceAt(dst, morphedDisplacement(dst));
             }
             """;
 
@@ -74,8 +88,13 @@ public class MorphTranslateRenderer extends AbstractPassthruRenderer {
             out vec4 fragColor;
             uniform sampler2D tex;      // R16 indexed buffer to translate
             """ + MORPH_FN + """
+            uniform usampler2D pulseMap;  // RG16UI: the pulse layer's table
+            uniform float pulseAmount;    // weight of the pulse displacement added on top
+
             void main() {
-                fragColor = texelFetch(tex, morphedSource(destination(texCoords)), 0);
+                ivec2 dst = destination(texCoords);
+                vec2 d = morphedDisplacement(dst) + pulseAmount * displacement(pulseMap, dst);
+                fragColor = texelFetch(tex, sourceAt(dst, d), 0);
             }
             """;
 
@@ -83,20 +102,28 @@ public class MorphTranslateRenderer extends AbstractPassthruRenderer {
     private final TextureUnit mapAUnit;
     private final TextureUnit mapBUnit;
     private final DoubleSupplier mix;
+    private final TextureUnit pulseUnit;
+    private final DoubleSupplier pulseAmount;
     private Uniform<Float> mixUniform;
+    private Uniform<Float> pulseAmountUniform;
 
     /**
      * @param textureName resource-manager name of the R16 texture to translate
      * @param mapAUnit    unit holding slot A's map
      * @param mapBUnit    unit holding slot B's map
      * @param mix         the blend factor, read on every render
+     * @param pulseUnit   unit holding the pulse layer's live map
+     * @param pulseAmount the pulse layer's weight, read on every render
      */
     public MorphTranslateRenderer(String textureName, TextureUnit mapAUnit, TextureUnit mapBUnit,
-                                  DoubleSupplier mix) {
+                                  DoubleSupplier mix, TextureUnit pulseUnit,
+                                  DoubleSupplier pulseAmount) {
         this.textureName = textureName;
         this.mapAUnit = mapAUnit;
         this.mapBUnit = mapBUnit;
         this.mix = mix;
+        this.pulseUnit = pulseUnit;
+        this.pulseAmount = pulseAmount;
     }
 
     @Override
@@ -118,12 +145,15 @@ public class MorphTranslateRenderer extends AbstractPassthruRenderer {
         shaderProgram.use(ctx);
         mapAUnit.useInShader(shaderProgram, "mapA");
         mapBUnit.useInShader(shaderProgram, "mapB");
+        pulseUnit.useInShader(shaderProgram, "pulseMap");
         mixUniform = shaderProgram.uniforms().get("mixAmount", Float.class);
+        pulseAmountUniform = shaderProgram.uniforms().get("pulseAmount", Float.class);
     }
 
     @Override
     public void doRenderWithShader(RenderContext ctx) {
         mixUniform.set((float) mix.getAsDouble());
+        pulseAmountUniform.set((float) pulseAmount.getAsDouble());
         super.doRenderWithShader(ctx);
     }
 

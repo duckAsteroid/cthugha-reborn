@@ -22,7 +22,9 @@ import io.github.duckasteroid.cthugha.config.Config;
 import io.github.duckasteroid.cthugha.display.phase.QrPhase;
 import io.github.duckasteroid.cthugha.display.phase.RenderPhase;
 import io.github.duckasteroid.cthugha.display.phase.WorkPhase;
+import io.github.duckasteroid.cthugha.tab.PulseLayer;
 import io.github.duckasteroid.cthugha.tab.TabBuffer;
+import io.github.duckasteroid.cthugha.tab.TranslationTable;
 import io.github.duckasteroid.cthugha.tab.TableMorph;
 import io.github.duckasteroid.cthugha.tab.TranslationRegenerator;
 import io.github.duckasteroid.cthugha.work.BackgroundWorkQueue;
@@ -116,6 +118,10 @@ public class CthughaWindow extends GLWindow {
     private TextureUnit mapAUnit;
     private TextureUnit mapBUnit;
     private MorphTranslateRenderer.Bake mapBaker;
+    // Pulse layer maps (RG16UI): the live table and a spare new tables are uploaded into.
+    private final Texture[] pulseTex = new Texture[2];
+    private int pulseLive = 0;
+    private TextureUnit pulseUnit;
 
     // Pass 1 (renderFBO): translate displayTex → renderTex
     private MorphTranslateRenderer translateRenderer;
@@ -151,6 +157,8 @@ public class CthughaWindow extends GLWindow {
     private final RenderActionQueue renderActions = new RenderActionQueue();
     private final BackgroundWorkQueue workQueue = new BackgroundWorkQueue();
     private TranslationRegenerator regenerator;
+    /** The pulse layer's own regenerator, so pulse changes never queue behind main-table ones. */
+    private TranslationRegenerator pulseRegenerator;
     /** When the last output resize was reported (0 = none pending); GL thread only. */
     private long resizeRequestedNanos;
     /** How long resizes must settle before the render buffer is rebuilt, so a drag rebuilds once. */
@@ -314,7 +322,7 @@ public class CthughaWindow extends GLWindow {
 
         cthugha.init(new Dimension(w, h), getRandom());
         actionContext = new CthughaActionContext(cthugha, getRandom(), renderActions,
-                this::rebuildTranslateMap);
+                this::rebuildTranslateMap, this::rebuildPulseMap);
 
         // Create phase list from JCthugha factory
         phases = new ArrayList<>(cthugha.createPhases());
@@ -333,6 +341,15 @@ public class CthughaWindow extends GLWindow {
                 () -> regenerator.request(TranslationRegenerator.Request.RANDOMISE));
         cthugha.translateSource.setOnRestored(
                 () -> regenerator.request(TranslationRegenerator.Request.RESTORE));
+        pulseRegenerator = new TranslationRegenerator(
+                drain -> Thread.ofVirtual().name("pulse-regen").start(drain),
+                this::regeneratePulse);
+        cthugha.pulse.source.setOnRegenerateNeeded(
+                () -> pulseRegenerator.request(TranslationRegenerator.Request.REGENERATE));
+        cthugha.pulse.source.setOnNewGeneratorSelected(
+                () -> pulseRegenerator.request(TranslationRegenerator.Request.RANDOMISE));
+        cthugha.pulse.source.setOnRestored(
+                () -> pulseRegenerator.request(TranslationRegenerator.Request.RESTORE));
 
         // Remote setup: create QrPhase and add to phase list before tree build
         if (remoteConfig != null && remoteConfig.enabled) {
@@ -366,6 +383,8 @@ public class CthughaWindow extends GLWindow {
             remoteServer.start();
 
             cthugha.translateSource.setOnTreeChanged(
+                    () -> broadcaster.broadcastAll("treeChanged", "{}"));
+            cthugha.pulse.source.setOnTreeChanged(
                     () -> broadcaster.broadcastAll("treeChanged", "{}"));
             cthugha.bindings.setOnTreeChanged(
                     () -> broadcaster.broadcastAll("treeChanged", "{}"));
@@ -424,6 +443,13 @@ public class CthughaWindow extends GLWindow {
         mapAUnit.bind(mapTex[slotMap[0]]);
         mapBUnit.bind(mapTex[slotMap[1]]);
 
+        // Pulse layer maps: live + spare
+        for (int i = 0; i < pulseTex.length; i++) {
+            pulseTex[i] = buildTranslateMapTexture(cthugha.pulse.table.buffer().getBuffer(), w, h);
+        }
+        pulseUnit = getResourceManager().nextTextureUnit();
+        pulseUnit.bind(pulseTex[pulseLive]);
+
         // Palette LUT: 256-wide × (size/256)-tall RGBA texture; width stays 256 for all palette sizes
         int palSize = cthugha.paletteMap.size();
         palWidth  = 256;
@@ -443,12 +469,14 @@ public class CthughaWindow extends GLWindow {
 
         // Pass 1: translate displayTex → renderTex (via renderFBO), morphing between the two map slots
         translateRenderer = new MorphTranslateRenderer("displayTex", mapAUnit, mapBUnit,
-                () -> cthugha.tableMorph.mix.value);
+                () -> cthugha.tableMorph.mix.value, pulseUnit, () -> cthugha.pulse.amount.value);
         translateRenderer.init(this);
         mapBaker = new MorphTranslateRenderer.Bake("displayTex", mapAUnit, mapBUnit);
         mapBaker.init(this);
         cthugha.tableMorph.setSlots(new MapSlots());
         cthugha.tableMorph.fillBoth(cthugha.getTabBuffer());
+        cthugha.pulse.setSlots(new PulseSlots());
+        cthugha.pulse.fill(cthugha.pulse.table.buffer());
 
         // Pass 3: GPU flame — two-pass separable Gaussian blur with fade
         TextureOptions flameOpts = new TextureOptions(DataFormat.GRAY, Filter.LINEAR, Wrap.REPEAT);
@@ -570,6 +598,7 @@ public class CthughaWindow extends GLWindow {
 
         for (RenderPhase p : phases) p.frameUpdate(this);
         cthugha.tableMorph.frame(System.nanoTime());
+        cthugha.pulse.frame(System.nanoTime());
 
         // Simulation steps at a fixed rate (Render/Speed), independent of the refresh rate: a frame
         // runs zero or more steps; with none, renderTex still holds the last step and is re-presented.
@@ -621,6 +650,8 @@ public class CthughaWindow extends GLWindow {
         if (mapBaker          != null) mapBaker.dispose();
         for (FrameBuffer fbo : mapFBO) if (fbo != null) fbo.dispose();
         for (Texture t : mapTex) if (t != null) t.dispose();
+        for (Texture t : pulseTex) if (t != null) t.dispose();
+        if (pulseUnit         != null) pulseUnit.dispose();
         if (displayFBO        != null) displayFBO.dispose();
         if (renderFBO         != null) renderFBO.dispose();
         if (stdinInjector     != null) stdinInjector.close();
@@ -672,8 +703,11 @@ public class CthughaWindow extends GLWindow {
         renderTex.generate(renderWidth, renderHeight, 0L);
         flameTex.generate(renderWidth, renderHeight, 0L);
         for (Texture t : mapTex) t.generate(renderWidth, renderHeight, 0L);
+        for (Texture t : pulseTex) t.generate(renderWidth, renderHeight, 0L);
         cthugha.tableMorph.fillBoth(cthugha.resizeBuffer(size));
+        cthugha.pulse.fill(cthugha.pulse.table.buffer());
         regenerator.request(TranslationRegenerator.Request.REGENERATE);
+        pulseRegenerator.request(TranslationRegenerator.Request.REGENERATE);
     }
 
     /** One simulation step: translate, in-buffer drawing, then blur/fade (viewport already set). */
@@ -700,12 +734,12 @@ public class CthughaWindow extends GLWindow {
      * reused as the next run's spare.
      */
     private void regenerateTranslation(TranslationRegenerator.Request request) {
-        JCthugha.ComputedTranslation computed =
-                cthugha.computeTranslation(request == TranslationRegenerator.Request.RANDOMISE);
+        TranslationTable.Computed computed = cthugha.mainTable.compute(
+                request == TranslationRegenerator.Request.RANDOMISE, cthugha.rng);
         CompletableFuture<Void> adopted = new CompletableFuture<>();
         renderActions.enqueue("adoptTranslation", rc -> {
             try {
-                if (cthugha.adoptTranslation(computed)) {
+                if (cthugha.mainTable.adopt(computed)) {
                     // Name the generator only when it (or its params) changed wholesale, not on
                     // every parameter tweak.
                     if (request == TranslationRegenerator.Request.RANDOMISE) {
@@ -722,6 +756,35 @@ public class CthughaWindow extends GLWindow {
                 adopted.complete(null);
             }
         });
+        awaitAdoption(adopted);
+    }
+
+    /**
+     * One pulse {@link TranslationRegenerator} run: computes the pulse table off the GL thread,
+     * then waits until the GL thread has adopted it. A restored config's table goes live at once;
+     * any other lands at the pulse layer's next quiet moment.
+     */
+    private void regeneratePulse(TranslationRegenerator.Request request) {
+        TranslationTable.Computed computed = cthugha.pulse.table.compute(
+                request == TranslationRegenerator.Request.RANDOMISE, cthugha.rng);
+        CompletableFuture<Void> adopted = new CompletableFuture<>();
+        renderActions.enqueue("adoptPulse", rc -> {
+            try {
+                if (cthugha.pulse.table.adopt(computed)) {
+                    if (request == TranslationRegenerator.Request.RESTORE) {
+                        cthugha.pulse.fill(cthugha.pulse.table.buffer());
+                    } else {
+                        rebuildPulseMap();
+                    }
+                }
+            } finally {
+                adopted.complete(null);
+            }
+        });
+        awaitAdoption(adopted);
+    }
+
+    private static void awaitAdoption(CompletableFuture<Void> adopted) {
         try {
             adopted.get(ADOPT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
@@ -736,24 +799,47 @@ public class CthughaWindow extends GLWindow {
         cthugha.tableMorph.onNewTable(cthugha.getTabBuffer(), System.nanoTime());
     }
 
+    /** The pulse table changed (GL thread): swap it in at the next quiet moment. */
+    private void rebuildPulseMap() {
+        cthugha.pulse.onNewTable(cthugha.pulse.table.buffer(), System.nanoTime());
+    }
+
+    /** {@link PulseLayer.Slots} over the two pulse textures, with {@link #pulseUnit} on the live one. */
+    private final class PulseSlots implements PulseLayer.Slots {
+        @Override
+        public void uploadSpare(TabBuffer table) {
+            uploadTable(pulseTex[1 - pulseLive], table);
+        }
+
+        @Override
+        public void promoteSpare() {
+            pulseLive = 1 - pulseLive;
+            pulseUnit.bind(pulseTex[pulseLive]);
+        }
+    }
+
+    /** Uploads {@code table} into the RG16UI {@code target}, unless it was built at another size. */
+    private static void uploadTable(Texture target, TabBuffer table) {
+        if (table.width != target.getWidth() || table.height != target.getHeight()) {
+            // Built at a size the buffer has since left (e.g. a preset loaded during a resize).
+            LOG.warn("Ignoring a {}x{} translation table for a {}x{} buffer",
+                    table.width, table.height, target.getWidth(), target.getHeight());
+            return;
+        }
+        ByteBuffer data = table.getBuffer();
+        // Unit 0 is render-core's unmanaged scratch unit, so this leaves the slot units alone.
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, target.getId());
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, table.width, table.height,
+                GL_RG_INTEGER, GL_UNSIGNED_SHORT, data);
+        data.rewind();
+    }
+
     /** {@link TableMorph.Slots} over {@link #mapTex}. GL thread only. */
     private final class MapSlots implements TableMorph.Slots {
         @Override
         public void uploadSpare(TabBuffer table) {
-            Texture spare = mapTex[spareMap];
-            if (table.width != spare.getWidth() || table.height != spare.getHeight()) {
-                // Built at a size the buffer has since left (e.g. a preset loaded during a resize).
-                LOG.warn("Ignoring a {}x{} translation table for a {}x{} buffer",
-                        table.width, table.height, spare.getWidth(), spare.getHeight());
-                return;
-            }
-            ByteBuffer data = table.getBuffer();
-            // Unit 0 is render-core's unmanaged scratch unit, so this leaves the slot units alone.
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, spare.getId());
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, table.width, table.height,
-                    GL_RG_INTEGER, GL_UNSIGNED_SHORT, data);
-            data.rewind();
+            uploadTable(mapTex[spareMap], table);
         }
 
         @Override

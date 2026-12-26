@@ -9,6 +9,7 @@ import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
 
 /**
@@ -49,9 +50,22 @@ public class TabStore {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Path root;
+    private final List<Runnable> changeListeners = new CopyOnWriteArrayList<>();
 
     public TabStore(Path root) {
         this.root = root;
+    }
+
+    /**
+     * Registers {@code listener} to run after every {@link #save} and {@link #delete}, so every
+     * view of the library (e.g. each registry's Presets list) can refresh, whichever one changed it.
+     */
+    public void addChangeListener(Runnable listener) {
+        changeListeners.add(listener);
+    }
+
+    private void fireChanged() {
+        changeListeners.forEach(Runnable::run);
     }
 
     // -------------------------------------------------------------------------
@@ -127,6 +141,7 @@ public class TabStore {
 
         writeTabFile(currentTranslate, checksum, dir, resolution);
         LOG.info("Saved preset '{}' → {}", displayName, dir);
+        fireChanged();
     }
 
     // -------------------------------------------------------------------------
@@ -146,6 +161,7 @@ public class TabStore {
             });
         }
         LOG.info("Deleted preset '{}' from {}", config.name, dir);
+        fireChanged();
     }
 
     // -------------------------------------------------------------------------

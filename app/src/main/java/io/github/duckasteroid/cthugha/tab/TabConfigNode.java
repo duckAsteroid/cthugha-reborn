@@ -15,29 +15,31 @@ import java.io.IOException;
  * <ul>
  *   <li><b>Load</b> — applies the config's params to the canonical generator, loads (or
  *       regenerates) the {@code .tab} binary, and replaces the active buffer.</li>
- *   <li><b>Delete</b> — removes the preset folder from disk and refreshes the parent
- *       {@link SavedPresetsNode}.</li>
+ *   <li><b>Delete</b> — removes the preset folder from disk; every Presets list refreshes
+ *       through {@link TabStore#addChangeListener}.</li>
  * </ul>
+ *
+ * <p>Load targets the {@link GeneratorRegistry} the preset is listed under, and the table that
+ * registry computes ({@link TabActionContext#tableFor}).</p>
  */
 public class TabConfigNode extends ParamNode {
 
     private static final Logger LOG = LoggerFactory.getLogger(TabConfigNode.class);
 
-    public TabConfigNode(TabConfig config, TabGenerator generator, Runnable onDeleted) {
+    public TabConfigNode(TabConfig config, TabGenerator generator, GeneratorRegistry registry) {
         super(config.name);
 
         AbstractAction load = new AbstractAction("Load", ctx -> {
             if (ctx instanceof TabActionContext tctx) {
                 try {
-                    tctx.registry().beginBatch();
+                    registry.beginBatch();
                     TabBuffer buf = tctx.tabStore().load(config, generator, tctx.resolution(), tctx.rng());
-                    tctx.registry().endBatch();
-                    tctx.registry().selectBySimpleName(generator.getClass().getSimpleName());
-                    tctx.loadTabBuffer(buf);
-                    tctx.rebuildTranslateMap();
+                    registry.endBatch();
+                    registry.selectBySimpleName(generator.getClass().getSimpleName());
+                    tctx.tableFor(registry).load(buf);
                     tctx.notify("Loaded: " + config.name);
                 } catch (IOException e) {
-                    tctx.registry().endBatch();
+                    registry.endBatch();
                     LOG.error("Failed to load preset '{}'", config.name, e);
                     tctx.notify("Load failed: " + config.name);
                 }
@@ -52,7 +54,6 @@ public class TabConfigNode extends ParamNode {
             if (ctx instanceof TabActionContext tctx) {
                 try {
                     tctx.tabStore().delete(config, generator);
-                    onDeleted.run();
                     tctx.notify("Deleted: " + config.name);
                 } catch (IOException e) {
                     LOG.error("Failed to delete preset '{}'", config.name, e);

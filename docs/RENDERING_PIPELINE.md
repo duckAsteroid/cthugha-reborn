@@ -30,7 +30,8 @@ normalised value) to target the last palette entry.
 A translation map is an RG16UI texture: each texel holds the absolute (x, y) pixel
 coordinates to *read from* in `displayTex`, so it encodes an arbitrary per-pixel
 displacement field. There are two live maps, slots A and B, which the translate pass
-blends (see [Morphing between tables](#morphing-between-tables)), plus a spare.
+blends (see [Morphing between tables](#morphing-between-tables)), plus a spare; and the
+pulse layer's live map plus its own spare (see [The pulse layer](#the-pulse-layer)).
 
 ### Render buffer size
 
@@ -49,9 +50,9 @@ when fullscreen) and `[display]` in `cthugha.ini`:
 The buffer follows the output. A framebuffer resize (dragging the window edge, or toggling
 fullscreen) is debounced for 250 ms; then, if the size it calls for changed,
 `CthughaWindow.followOutputSize()` gives the existing textures new storage at that size
-(so FBOs and renderers keep their references), `JCthugha.resizeBuffer` swaps in an
-identity table at the new size (filling both morph slots), and the current generator's
-table is regenerated and morphs in. The flame trail restarts at that moment.
+(so FBOs and renderers keep their references), `JCthugha.resizeBuffer` swaps in identity
+tables at the new size (filling both morph slots and the pulse layer's live map), and the
+main and pulse generators' tables are regenerated, the main one morphing in. The flame trail restarts at that moment.
 
 ---
 
@@ -101,10 +102,10 @@ phase.frameUpdate() × N ──────────────────�
 
 `MorphTranslateRenderer` (`display/`) runs a fragment shader that reads the two RG16UI
 map slots: for every pixel in `renderTex` it looks up the source coordinate each slot
-stores, blends them by the morph's Mix, and samples that pixel from `displayTex` with
-`texelFetch`. This is the *displacement* or *warping* effect — the image never stops
-moving even when no audio is playing. At Mix 0 or 1 it reads exactly one slot's
-coordinate.
+stores, blends them by the morph's Mix, adds the pulse layer's displacement weighted by
+its Amount, and samples that pixel from `displayTex` with `texelFetch`. This is the
+*displacement* or *warping* effect — the image never stops moving even when no audio is
+playing. At Mix 0 or 1 and pulse Amount 0 it reads exactly one slot's coordinate.
 
 ### Phase indexedRender()
 
@@ -436,8 +437,11 @@ never blocks the render loop on decoding.
 ## Translation tables
 
 The displacement field is held CPU-side in a `TabBuffer` (a direct `ByteBuffer` viewed
-as a `ShortBuffer` of RG16UI pairs); the newest table is `JCthugha.getTabBuffer()`, and
-the GPU holds it in one of the morph's map slots. When the table changes
+as a `ShortBuffer` of RG16UI pairs). A `TranslationTable` (`tab/`) holds one table's CPU
+side: the buffer in use, a spare, and the `GeneratorRegistry` that computes it. There are
+two: `JCthugha.mainTable` (computed by `Tab/Translate Source`) and the pulse layer's
+`PulseLayer.table`. The newest main table is `JCthugha.getTabBuffer()`, and the GPU holds
+it in one of the morph's map slots. When the table changes
 `CthughaWindow.rebuildTranslateMap()` hands it to `TableMorph`, which uploads it with
 `glTexSubImage2D` into a pre-allocated texture and morphs to it.
 
@@ -447,11 +451,13 @@ runs (a slider drag on a generator parameter, a burst of triggers) cost a single
 run with the then-current values, so the table always ends up matching the parameters. A
 generator pick or "Randomise" requests a randomising run, which a later plain regenerate
 request does not downgrade. Each run computes into a spare `TabBuffer`
-(`JCthugha.computeTranslation`), hands it to the GL thread to adopt and upload
-(`JCthugha.adoptTranslation`), and waits for that before the next run, so the buffer it
+(`TranslationTable.compute`), hands it to the GL thread to adopt and upload
+(`TranslationTable.adopt`), and waits for that before the next run, so the buffer it
 replaced becomes the next run's spare and no buffer is allocated per run at a fixed size.
-A table loaded from elsewhere (a saved preset, `JCthugha.loadTabBuffer`) bumps an epoch,
-so a run computed against the previous table is discarded instead of overwriting it.
+A table loaded from elsewhere (a saved preset, `TranslationTable.load`) or resized bumps an
+epoch, so a run computed against the previous table is discarded instead of overwriting it.
+The main table and the pulse table each have their own `TranslationRegenerator`, so a
+pulse change never waits behind a main-table regeneration, or delays one.
 The generator's name is shown as a notification only after a generator pick or
 "Randomise", not after a regeneration from a parameter change.
 
@@ -488,6 +494,38 @@ uploaded or baked into before being promoted into a slot, whose old texture beco
 spare. A restored screen config (or the saved session at startup) fills both slots with its
 regenerated table at once, rather than morphing to it.
 
+### The pulse layer
+
+`PulseLayer` (`tab/`, the Tab tab's "Pulse" group, `Tab/Translate Source/Pulse`) lays a
+second table's motion over the main one, so the flow can respond to the music while the
+chosen table and its morph stay as they are. The translate shader computes
+
+```
+src = dst + mix(dA, dB, Mix) + Amount × dPulse
+```
+
+where `dPulse` is the pulse map's displacement, taken the shorter way round the buffer like
+the slots'. **Amount** (0–1, default 0) is an ordinary animatable parameter: bind it to a
+script such as `beatPulse()`, `beatSine(2)`, `music.bassLevel()` or
+`Math.exp(-2 * music.sinceDrop())` to drive the pulse from the beat or the music. At Amount
+0 the output is exactly the morph's. Small, local flows make good pulse tables (a gentle
+zoom, a Spiral with a small `Delta R`); adding a whole-buffer remap such as Kaleidoscope or
+Mandelbrot tears the image. The sum is rounded to whole texels, so a small displacement
+scaled by Amount moves in whole-pixel steps. `MorphTranslateRenderer.Bake` bakes only the
+A/B blend, never the pulse.
+
+The pulse table comes from its own `GeneratorRegistry`, `Tab/Translate Source/Pulse/Source`,
+with its own generator instances, `Presets`, `Save Name` and `Save`. It starts on
+`NoDistortion`, whose displacement is zero. Its presets are the same `tabs/` library as the
+main table's. Key bindings stay on the main registry.
+
+The GPU holds two pulse textures, the live map (on its own texture unit) and a spare. A new
+pulse table (a generator pick, a parameter change, a preset load) is uploaded into the spare
+and goes live at the next quiet moment: once Amount is at most 0.05, or 1 s after it
+arrived. A table arriving while another waits replaces it, keeping the first one's arrival
+time, so a slider drag lands as one swap. A restored screen config, start-up and a resize
+make the table live at once.
+
 Generator parameters (every value under each `TabGenerator`, and the `Generator` picker)
 are marked `withNoAnimate()`: a per-tick continuous binding would regenerate the whole
 table continuously. Edge-triggered bindings can still set them.
@@ -503,7 +541,12 @@ subpackages, and are discovered/registered by `GeneratorRegistry` via `@AutoServ
 | `tab/generators/rotation/` | `BigHalfWheel`, `ConcentricRings`, `DownSpiral`, `Hurricane`, `Kaleidoscope`, `Pinwheel`, `SpiralGalaxyPlughole`, `Spiral`, `Twist` |
 | `tab/generators/wave/` | `LinearSlider`, `PlasmaFlow`, `Ripple`, `SineGridWarp`, `Smoke`, `WaveInterference` |
 
-`TabStore` saves and loads presets to/from the `tabs/` directory.
+`TabStore` saves and loads presets to/from the `tabs/` directory. Each registry's `Presets`
+list refreshes after any save or delete in the store (`TabStore.addChangeListener`),
+whichever registry made it, and the registry then sends `treeChanged` so the remote UI
+re-fetches. A preset's Load acts on the registry it is listed under and the table that
+registry computes (`TabActionContext.tableFor`), so a preset loaded from the pulse's
+`Presets` lands in the pulse layer.
 
 ---
 
@@ -537,6 +580,7 @@ CthughaWindow
   ├── displayTex / renderTex             (R16, owned by window)
   ├── flameTex                           (GRAY, owned by window — blur intermediate)
   ├── mapTex[3] + mapFBO[3]              (RG16UI map slots A/B + spare, owned by window)
+  ├── pulseTex[2]                        (RG16UI pulse map live + spare, owned by window)
   ├── paletteTex                         (256×N RGBA, owned by window)
   ├── displayFBO / renderFBO / flameFBO  (owned by window)
   ├── MorphTranslateRenderer (+ Bake) (owned by window)

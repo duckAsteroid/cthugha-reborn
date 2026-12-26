@@ -24,7 +24,8 @@
  * additional methods rather than coupling actions to concrete app classes:</p>
  * <ul>
  *   <li>{@code TabActionContext} ({@code tab} package) – exposes {@code tabStore()},
- *       {@code registry()}, {@code currentBuffer()}, and {@code loadTabBuffer()}.</li>
+ *       {@code resolution()} and {@code tableFor(registry)}, the translation table a
+ *       generator registry computes ({@code currentBuffer()}, {@code load()}).</li>
  *   <li>{@code PaletteActionContext} ({@code map} package) – exposes {@code currentPalette()}
  *       and {@code loadPalette()}.</li>
  *   <li>{@code CthughaActionContext} ({@code display} package) – top-level context that
@@ -34,7 +35,7 @@
  * <pre>{@code
  * new AbstractAction("Save", ctx -> {
  *     if (ctx instanceof TabActionContext tctx) {
- *         tctx.tabStore().save(tctx.currentBuffer(), tctx.resolution());
+ *         tctx.tabStore().save(generator, name, tctx.tableFor(registry).currentBuffer(), tctx.resolution());
  *         ctx.notify("Saved");
  *     }
  * });

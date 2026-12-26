@@ -14,6 +14,8 @@ import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 import io.github.duckasteroid.cthugha.params.values.StringParameter;
 import io.github.duckasteroid.cthugha.tab.GeneratorRegistry;
+import io.github.duckasteroid.cthugha.tab.PulseLayer;
+import io.github.duckasteroid.cthugha.tab.TabStore;
 import io.github.duckasteroid.cthugha.tab.TabGenerator;
 import org.junit.jupiter.api.Test;
 
@@ -138,6 +140,28 @@ class ScreenConfigParamsTest {
         ScreenConfigParams.apply(registry, snapshot);
 
         assertEquals(first.getClass(), registry.getSelected().getClass());
+    }
+
+    @Test
+    void pulseLayerRoundTripsAndRestoresItsTable(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tabs) {
+        GeneratorRegistry main = new GeneratorRegistry(new TabStore(tabs));
+        PulseLayer pulse = new PulseLayer(new TabStore(tabs));
+        main.addChild(pulse);
+        int[] restored = {0};
+        pulse.source.setOnRestored(() -> restored[0]++);
+
+        pulse.amount.setValue(0.6);
+        pulse.source.selectBySimpleName("Spiral");
+        ScreenConfigParams.Snapshot snapshot = ScreenConfigParams.capture(main);
+        assertEquals(0.6, (double) snapshot.values().get("Pulse/Amount"), 1e-9);
+
+        pulse.amount.setValue(0.0);
+        pulse.source.selectBySimpleName("Ripple");
+        ScreenConfigParams.apply(main, snapshot);
+
+        assertEquals(0.6, pulse.amount.value, 1e-9);
+        assertEquals("Spiral", pulse.source.getLastGenerated());
+        assertEquals(1, restored[0], "the pulse registry regenerates its table from the restored values");
     }
 
     @Test

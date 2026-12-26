@@ -19,26 +19,39 @@ public class CthughaActionContext implements TabActionContext, PaletteActionCont
     private final JCthugha cthugha;
     private final Random rng;
     private final RenderActionQueue renderActions;
-    private final Runnable rebuildTranslateMap;
+    private final TableTarget mainTarget;
+    private final TableTarget pulseTarget;
 
+    /**
+     * @param rebuildTranslateMap GL thread: lands the main table's new buffer (morphs to it)
+     * @param rebuildPulseMap     GL thread: lands the pulse table's new buffer
+     */
     public CthughaActionContext(JCthugha cthugha, Random rng, RenderActionQueue renderActions,
-                                 Runnable rebuildTranslateMap) {
+                                 Runnable rebuildTranslateMap, Runnable rebuildPulseMap) {
         this.cthugha = cthugha;
         this.rng = rng;
         this.renderActions = renderActions;
-        this.rebuildTranslateMap = rebuildTranslateMap;
+        this.mainTarget = target(cthugha.mainTable, "rebuildTranslateMap", rebuildTranslateMap);
+        this.pulseTarget = target(cthugha.pulse.table, "rebuildPulseMap", rebuildPulseMap);
+    }
+
+    private TableTarget target(TranslationTable table, String actionName, Runnable rebuild) {
+        return new TableTarget() {
+            @Override public TabBuffer currentBuffer() { return table.buffer(); }
+            @Override public void load(TabBuffer buf) {
+                table.load(buf);
+                renderActions.enqueue(actionName, rc -> rebuild.run());
+            }
+        };
     }
 
     @Override public TabStore tabStore()          { return cthugha.tabStore; }
-    @Override public GeneratorRegistry registry() { return cthugha.translateSource; }
-    @Override public TabBuffer currentBuffer()    { return cthugha.getTabBuffer(); }
+    @Override public TableTarget tableFor(GeneratorRegistry registry) {
+        return registry == cthugha.pulse.source ? pulseTarget : mainTarget;
+    }
     @Override public Dimension resolution()       { return new Dimension(cthugha.bufferWidth, cthugha.bufferHeight); }
     @Override public Random rng()                 { return rng; }
     @Override public void notify(String message)  { cthugha.notify(message); }
-    @Override public void loadTabBuffer(TabBuffer buf) { cthugha.loadTabBuffer(buf); }
-    @Override public void rebuildTranslateMap() {
-        renderActions.enqueue("rebuildTranslateMap", rc -> rebuildTranslateMap.run());
-    }
     @Override public PaletteMap currentPalette()       { return cthugha.paletteMap; }
     @Override public void loadPalette(PaletteMap map)  { cthugha.loadPalette(map); }
 }

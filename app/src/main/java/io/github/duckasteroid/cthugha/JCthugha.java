@@ -29,7 +29,9 @@ import io.github.duckasteroid.cthugha.screenconfig.CurrentStatePersister;
 import io.github.duckasteroid.cthugha.screenconfig.CurrentStateStore;
 import io.github.duckasteroid.cthugha.screenconfig.ScreenConfigStore;
 import io.github.duckasteroid.cthugha.tab.GeneratorRegistry;
+import io.github.duckasteroid.cthugha.tab.PulseLayer;
 import io.github.duckasteroid.cthugha.tab.TabBuffer;
+import io.github.duckasteroid.cthugha.tab.TranslationTable;
 import io.github.duckasteroid.cthugha.tab.TabStore;
 import io.github.duckasteroid.cthugha.tab.TableMorph;
 import java.awt.Dimension;
@@ -85,6 +87,10 @@ public class JCthugha extends ParamNode implements Closeable {
 	public AudioSourceNode audioSource = new AudioSourceNode();
 	public TabStore tabStore = new TabStore(java.nio.file.Paths.get("tabs"));
 	public GeneratorRegistry translateSource = new GeneratorRegistry(tabStore);
+	/** The main translation table, computed by {@link #translateSource}. */
+	public final TranslationTable mainTable = new TranslationTable(translateSource);
+	/** The pulse layer: a second table added on top of the main one, weighted by its Amount. */
+	public final PulseLayer pulse = new PulseLayer(tabStore);
 	public final ScreenConfigStore screenConfigStore;
 	/** The single, unnamed "current" state, continuously persisted and restored on launch — see issue #3. */
 	public final CurrentStateStore currentStateStore;
@@ -111,11 +117,6 @@ public class JCthugha extends ParamNode implements Closeable {
 
 	public MapFileReader reader;
 
-	TabBuffer translate;
-	/** A buffer no longer on screen, reused by the next {@link #computeTranslation}; guarded by this. */
-	private TabBuffer spare;
-	/** Bumped whenever the table is replaced from outside {@link #adoptTranslation}; guarded by this. */
-	private long tableEpoch;
 	public Random rng;
 
 	Stats frameRate = StatsFactory.deltaStats("frameRate");
@@ -157,13 +158,12 @@ public class JCthugha extends ParamNode implements Closeable {
 		this.rng = rng;
 		bufferWidth = dims.width;
 		bufferHeight = dims.height;
-		translate = new TabBuffer(dims);
-		// Deterministic default: generate using the current generator's own (default) param
-		// values rather than randomising them first (translateSource.generate() would). A fresh
-		// session's starting distortion is then reproducible instead of "a bit random" on every
-		// launch (see issue #3's investigation) -- CthughaWindow#init overrides this afterwards
-		// with either the persisted "current" state or the user's own live choice.
-		translate.fill(translateSource.generateCurrent(dims.width, dims.height, rng), rng);
+		// Deterministic default: each table starts from its generator's own (default) param
+		// values rather than randomised ones, so a fresh session's starting distortion is
+		// reproducible. CthughaWindow#init overrides this afterwards with either the persisted
+		// "current" state or the user's own live choice.
+		mainTable.init(dims, rng);
+		pulse.table.init(dims, rng);
 		Path currentWorkingDir = Paths.get("").toAbsolutePath();
 		System.out.println(currentWorkingDir.normalize().toString());
 		Path maps = Paths.get("maps");
@@ -260,87 +260,33 @@ public class JCthugha extends ParamNode implements Closeable {
 		return null;
 	}
 
-	public synchronized ByteBuffer getTranslateBuffer() {
-		return translate.getBuffer();
+	public ByteBuffer getTranslateBuffer() {
+		return mainTable.buffer().getBuffer();
 	}
 
-	public synchronized TabBuffer getTabBuffer() {
-		return translate;
+	public TabBuffer getTabBuffer() {
+		return mainTable.buffer();
 	}
 
 	/**
-	 * Replaces the active translation buffer with one built elsewhere (e.g. a saved preset). A
-	 * translation computed off-thread before this call is discarded when it arrives (see
-	 * {@link #adoptTranslation}), so it can't overwrite the newly loaded table.
+	 * Replaces the main translation buffer with one built elsewhere (e.g. a saved preset). A
+	 * translation computed off-thread before this call is discarded when it arrives.
 	 */
-	public synchronized void loadTabBuffer(TabBuffer t) {
-		tableEpoch++;
-		retire(translate);
-		this.translate = t;
+	public void loadTabBuffer(TabBuffer t) {
+		mainTable.load(t);
 	}
 
 	/**
-	 * Changes the buffer size and replaces the table with an identity table at that size (each
-	 * pixel reads itself), until the current generator's table is regenerated. A translation
-	 * computed at the old size is discarded when it arrives. GL thread only.
+	 * Changes the buffer size and replaces the main and pulse tables with identity tables at
+	 * that size (each pixel reads itself), until they are regenerated. GL thread only.
 	 *
-	 * @return the identity table now active
+	 * @return the identity table now active as the main table
 	 */
 	public synchronized TabBuffer resizeBuffer(Dimension size) {
 		bufferWidth = size.width;
 		bufferHeight = size.height;
-		TabBuffer identity = TabBuffer.identity(size);
-		loadTabBuffer(identity);
-		spare = null; // the old-size buffer loadTabBuffer kept is no use at the new size
-		return identity;
-	}
-
-	/** A translation computed off the GL thread, tagged with the table it was computed against. */
-	public record ComputedTranslation(TabBuffer buffer, long epoch) {}
-
-	/**
-	 * Computes a translation into the spare buffer (safe to call off the GL thread). With
-	 * {@code randomise} the current generator's params are randomised first.
-	 */
-	public ComputedTranslation computeTranslation(boolean randomise) {
-		TabBuffer buf;
-		long epoch;
-		int w;
-		int h;
-		synchronized (this) {
-			w = bufferWidth;
-			h = bufferHeight;
-			buf = (spare != null && spare.width == w && spare.height == h)
-					? spare : new TabBuffer(new Dimension(w, h));
-			spare = null;
-			epoch = tableEpoch;
-		}
-		buf.fill(randomise
-				? translateSource.generate(w, h, rng)
-				: translateSource.generateCurrent(w, h, rng), rng);
-		return new ComputedTranslation(buf, epoch);
-	}
-
-	/**
-	 * Makes a computed translation the active one, keeping the previous buffer as the spare for
-	 * the next computation. GL thread only.
-	 *
-	 * @return {@code false} if the table was replaced (e.g. a preset load) after the computation
-	 *         started, in which case the result is discarded
-	 */
-	public synchronized boolean adoptTranslation(ComputedTranslation computed) {
-		if (computed.epoch() != tableEpoch) {
-			retire(computed.buffer());
-			return false;
-		}
-		retire(translate);
-		translate = computed.buffer();
-		return true;
-	}
-
-	/** Keeps {@code buf} as the spare if there isn't one yet. Callers hold this object's lock. */
-	private void retire(TabBuffer buf) {
-		if (spare == null && buf != null) spare = buf;
+		pulse.table.resize(size);
+		return mainTable.resize(size);
 	}
 
 	public void loadPalette(PaletteMap map) {
