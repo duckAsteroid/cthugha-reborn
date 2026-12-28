@@ -44,6 +44,9 @@ Planned work for Cthugha Reborn: features, fixes, performance and tooling for th
 | 41 | [Show a group's live status in its collapsed header](41-show-a-group-s-live-status-in-its-collapsed-header.md) | feature | draft | — | 0 | — |
 | 42 | [Icons and families for tab generators in the remote UI](42-icons-and-families-for-tab-generators-in-the-remote-ui.md) | feature | draft | — | 2 | — |
 | 43 | [Controllable simulated audio feed over the API and MCP](43-controllable-simulated-audio-feed-over-the-api-and-mcp.md) | feature | draft | — | 8 (+1 impl.) | — |
+| 48 | [Spectrum bar count and more control over the spectrum waves](48-spectrum-bar-count-and-more-control-over-the-spectrum-waves.md) | feature | draft | — | 6 | — |
+| 49 | [Chromatic aberration: per-channel colour fringing](49-chromatic-aberration-per-channel-colour-fringing.md) | spike | draft | — | 3 | — |
+| 50 | [Fit long quotes on screen: wrap or shrink](50-fit-long-quotes-on-screen-wrap-or-shrink.md) | feature | draft | — | 5 | — |
 
 ### Dependencies
 
@@ -66,6 +69,9 @@ flowchart RL
   n41["✏️ 41 Show a group's live status in its collapsed header"]
   n42["✏️ 42 Icons and families for tab generators in the remote UI"]
   n43["✏️ 43 Controllable simulated audio feed over the API and MCP"]
+  n48["✏️ 48 Spectrum bar count and more control over the spectrum waves"]
+  n49["✏️ 49 Chromatic aberration: per-channel colour fringing"]
+  n50["✏️ 50 Fit long quotes on screen: wrap or shrink"]
   n1["✅ <s>1 Size the internal render buffer from the display at a chosen resolution</s>"]
   n8["✅ <s>8 Make the flame simulation independent of display frame rate</s>"]
   n3["✅ <s>3 Update all dependencies to their latest releases</s>"]
@@ -99,6 +105,9 @@ flowchart RL
   click n41 href "41-show-a-group-s-live-status-in-its-collapsed-header.md"
   click n42 href "42-icons-and-families-for-tab-generators-in-the-remote-ui.md"
   click n43 href "43-controllable-simulated-audio-feed-over-the-api-and-mcp.md"
+  click n48 href "48-spectrum-bar-count-and-more-control-over-the-spectrum-waves.md"
+  click n49 href "49-chromatic-aberration-per-channel-colour-fringing.md"
+  click n50 href "50-fit-long-quotes-on-screen-wrap-or-shrink.md"
   click n1 href "01-cap-the-internal-render-resolution-at-high-window-sizes.md"
   click n8 href "08-make-the-flame-simulation-independent-of-display-frame-rate.md"
   click n3 href "03-update-all-dependencies-to-their-latest-releases.md"
@@ -150,6 +159,7 @@ flowchart RL
 | 44 | [Let agents see palettes, images and videos over MCP](44-let-agents-see-palettes-images-and-videos-over-mcp.md) | feature | 2026-12-28 |
 | 45 | [Attribution on saved screen configs](45-attribution-on-saved-screen-configs.md) | feature | 2026-12-28 |
 | 46 | [Agent guidance and interactive MCP use](46-agent-guidance-and-interactive-mcp-use.md) | feature | 2026-12-28 |
+| 47 | [Quote transforms pivot on the quote's centre](47-quote-transforms-pivot-on-the-quote-s-centre.md) | bug | 2026-12-28 |
 
 ### Closed
 
