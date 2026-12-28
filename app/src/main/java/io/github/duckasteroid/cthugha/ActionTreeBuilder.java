@@ -153,7 +153,9 @@ public class ActionTreeBuilder {
         blurNode.withUiHint(UiHint.ICON, "wind");
         blurEnabled.withDescription("Turns the flame-spread blur pass on or off.");
         blurKernelSize.withDescription("Size of the Gaussian blur kernel, in pixels. Larger spreads the flame further per step.");
-        blurFade.withDescription("How much brightness the blurred image loses each step. Higher fades trails out faster.");
+        blurFade.withDescription("What each palette index is multiplied by every step, after blurring, "
+            + "so the image fades towards index 0 (the background). Higher keeps more, so trails last longer: "
+            + "at 0.99 a trail halves in about 70 steps, at 0.95 in about 14; 1 never fades.");
         blurNode.addChild(blurEnabled);
         blurNode.addChild(blurKernelSize);
         blurNode.addChild(blurFade);

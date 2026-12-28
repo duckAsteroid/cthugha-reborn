@@ -130,6 +130,7 @@ distributions {
 			exclude 'screenshot-*.png'
 			exclude 'configs/**'
 			exclude 'state.ini'
+			exclude 'preferences.md'
 			exclude 'state-*.ini'
 			exclude 'tabs/Spiral/**'
 			exclude 'tabs/**/*.tab'

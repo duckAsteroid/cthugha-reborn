@@ -276,6 +276,7 @@ The tools (`mcp/McpTools`) are a fixed set addressed by parameter path; the tree
 
 | Tool | Arguments | Does |
 |---|---|---|
+| `guide` | `topic?` | The agent guide (see below): a topic's Markdown, or with no topic the topics with their one-line summaries |
 | `describe` | `path?`, `live?` | `ParamReference` (as `GET /api/v1/reference`), optionally only the entries at and under `path`; templates are always included |
 | `get_params` | `path?` | The node as `GET /api/v1/params/{path}` serialises it |
 | `set_value` | `path`, `value` | As `PATCH /api/v1/params/{path}`; a JSON boolean becomes `1`/`0`, an enum takes its option index |
@@ -291,8 +292,19 @@ The tools (`mcp/McpTools`) are a fixed set addressed by parameter path; the tree
 | `palette_colours` | `path`, `option?`, `samples?` (default 16) | A palette's colours as index → `#rrggbb` at evenly spaced indices, 0 and the last always included (the palette's size gives every entry); doesn't make it active |
 | `audio_state` | — | `BeatClock` (bpm, beatConfidence, beatPhase, beatCount, beatPulse, kick) and `MusicClock` values (silent, levelDb, intensity, bass, brightness, noisiness, busyness, kickRate, low/mid/high, key, keyConfidence, arousal, valence, section, sectionTime, novelty, lastEvent, sinceLastEvent); `available: false` before audio starts |
 | `events` | `since?`, `limit?` (default 200) | Event log entries, see below |
+| `wait_for` | `kinds?`, `types?`, `since?`, `timeout?` (seconds, default 30, max 120) | Blocks until an event-log entry matches, then answers `{next, missed, events, audio}`; on timeout `{timed_out: true, next, audio, …}`. `kinds` filters on `kind` (default any; `music` alone when only `types` is given); `types` filters `music` entries by `type`. Without `since`, only entries logged after the call count. `EventLog.await` wakes the call as soon as an entry is logged. Each wait holds a Jetty thread, so at most 2 run at once; a third answers `429 too_many_waits` |
 
 Runtime subtrees are created through ordinary values and actions, following `describe`'s templates, e.g. `set_value("Wave/New Type", 2)` then `run_action("Wave/New Wave")`.
+
+### Guide and prompts
+
+The server instructions say what Cthugha is and point to `guide`. `guide` serves hand-written Markdown topics from the jar (`app/src/main/resources/mcp/guide/`, listed in `mcp/Guide`): `overview` (what Cthugha is, one simulation step in visual terms, a map of the tabs), `flame` (translation table, morph, pulse, blur, Softening and Speed and how they combine), `colour` (palettes as index ramps, index 0 as the background, how elements pick their index), `elements` (waves, flashes, video, quotes and the render modes), `motion` (transforms, animation packages, animations, triggers and the script helpers), `looks` (what to change for feedback such as "too busy" or "darker") and one per workflow. Each starts with a `# Title` and a `> summary` line. `GuidePathsTest` checks every parameter path the guide names in backticks against the application tree, so a renamed parameter fails the build.
+
+The workflow topics are also MCP prompts (`prompts/list`, `prompts/get`; Claude Code offers them as `/mcp__<server>__<name>`): `controller(mood?)` (the agent drives the visuals while a person judges), `build_look(brief)`, `curate_configs` and `vj(track?)`. A prompt answers one user message: a pointer to `guide(topic: "overview")`, the workflow's topic, and the arguments given.
+
+### Feedback tab
+
+When MCP is on, `CthughaWindow` mounts `FeedbackNode` (`feedback/`) as the "Feedback" tab: the verdict actions Love it, Not this, More, Less, Calmer, Busier, Darker, Brighter and Undo, a `Message` text with `Send`, and `Preferences`. A verdict or a sent message logs a `feedback` event with the current audio state and shows a notification; the app does nothing else with it, it is for the agent (`wait_for(kinds: ["feedback"])`). `Preferences` is the person's general taste in plain text, saved to `preferences.md` in the working directory whenever it changes and read back on start (local, not shipped); the tab is excluded from screen configs.
 
 ### Previews
 
@@ -311,6 +323,7 @@ Runtime subtrees are created through ordinary values and actions, following `des
 | `music` | `MusicClock` raises an event's one-tick flag, the moment scripts see it | `type` (`music_start`, `silence_start`, `breakdown_start`, `buildup_start`, `drop`, `section_change`, `track_change`) |
 | `trigger` | A trigger fires | `binding`, `target`, `result` (`ran`, `set` or `failed`), `value`, `reason` (why it failed) |
 | `binding_error` | A binding's error (compile error, non-animatable target) appears, changes or clears | `binding`, `target`, `error`, or `cleared: true` |
+| `feedback` | A Feedback tab verdict or message | `verdict` (`love_it`, `not_this`, `more`, `less`, `calmer`, `busier`, `darker`, `brighter`, `undo`) or `message`, `client`, `audio` |
 | `change` | A REST or MCP write succeeds | `op` (`set_value`, `run_action`, `randomise`, `set_animation`, `edit_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`), `path`, `source` (`rest` or `mcp`), and the value, script, trigger or condition involved; a `run_action` adds `client` and `agent` |
 
 `events(since: n)` returns the entries after `n`, oldest first, up to `limit`; with no `since`, the newest `limit`. The answer's `next` is the `since` for the following call, and `missed` counts the entries after `since` that the ring overwrote before they were read:

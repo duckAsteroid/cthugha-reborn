@@ -30,14 +30,15 @@ public final class McpEndpoint {
     /** Transport-context key holding the calling client's name (see {@link Invoker#clientName}). */
     static final String CLIENT_KEY = "client";
 
-    private static final String INSTRUCTIONS = "Controls the Cthugha Reborn music visualiser. Call "
-            + "describe first: it lists every parameter path with its type, range and description, and "
-            + "templates for creating waves and animation packages. Change things with set_value, "
-            + "run_action, set_animation and add_trigger; check the result with screenshot, audio_state "
-            + "and events. Look at palettes, images and videos before choosing one with contact_sheet, "
-            + "preview and palette_colours. When running an action, pass agent naming yourself (e.g. your model) so a config "
-            + "you save says who made it; describe a saved config by setting Configs/Save Notes before "
-            + "running Configs/Save.";
+    private static final String INSTRUCTIONS = "Controls Cthugha Reborn, a music visualiser a person is "
+            + "watching: it turns the audio playing into flowing, flame-like images. Call guide (topic "
+            + "\"overview\") first: it explains how the picture is made and which parameters shape it. "
+            + "describe lists every parameter path. Read the person's taste in Feedback/Preferences before "
+            + "choosing anything, look at palettes, images and videos with contact_sheet, preview and "
+            + "palette_colours, and check results with screenshot and audio_state. Follow the music and the "
+            + "person's feedback with wait_for. Workflows (also guide topics): controller, build_look, "
+            + "curate_configs, vj. When running an action, pass agent naming yourself; describe a saved "
+            + "config by setting Configs/Save Notes before running Configs/Save.";
 
     private final HttpServletStatelessServerTransport transport;
     private final McpStatelessSyncServer server;
@@ -55,8 +56,9 @@ public final class McpEndpoint {
                 .serverInfo("cthugha-reborn", version)
                 .instructions(INSTRUCTIONS)
                 .jsonMapper(json)
-                .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
+                .capabilities(McpSchema.ServerCapabilities.builder().tools(false).prompts(false).build())
                 .tools(tools.specifications())
+                .prompts(tools.prompts())
                 .build();
         this.servlet = new AuthenticatingServlet(transport, tokenStore);
     }

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /**
  * In-memory ring of the most recent things that happened — music events, trigger firings,
@@ -75,6 +76,7 @@ public final class EventLog {
         synchronized (this) {
             long seq = ++lastSeq;
             ring[(int) ((seq - 1) % ring.length)] = new Entry(seq, t, kind, Collections.unmodifiableMap(map));
+            notifyAll();
         }
     }
 
@@ -103,5 +105,41 @@ public final class EventLog {
         }
         long next = out.isEmpty() ? Math.max(from - 1, since == null ? lastSeq : since) : out.getLast().seq();
         return new Page(out, next, missed);
+    }
+
+    /**
+     * Waits for entries matching {@code match} logged after {@code since} (with {@code since}
+     * null, after now), up to {@code timeoutMillis}, waking as soon as one is logged. Answers the
+     * matching entries, oldest first, up to {@code limit}; {@code next} is the cursor to pass as
+     * {@code since} next time (every entry up to it has been looked at), and {@code missed} counts
+     * entries after {@code since} overwritten before they could be looked at. An empty page means
+     * the timeout passed first.
+     */
+    public synchronized Page await(Long since, Predicate<Entry> match, int limit, long timeoutMillis)
+            throws InterruptedException {
+        limit = Math.max(1, limit);
+        long after = since == null ? lastSeq : Math.max(0, since);
+        long missed = 0;
+        long deadline = System.nanoTime() + Math.max(0, timeoutMillis) * 1_000_000L;
+        while (true) {
+            long oldest = Math.max(1, lastSeq - ring.length + 1);
+            long from = after + 1;
+            if (from < oldest) {
+                missed += oldest - from;
+                from = oldest;
+            }
+            List<Entry> out = new ArrayList<>();
+            long scanned = Math.max(after, from - 1);
+            for (long seq = from; seq <= lastSeq && out.size() < limit; seq++) {
+                Entry e = ring[(int) ((seq - 1) % ring.length)];
+                if (match.test(e)) out.add(e);
+                scanned = seq;
+            }
+            after = scanned;
+            if (!out.isEmpty()) return new Page(out, after, missed);
+            long remaining = (deadline - System.nanoTime()) / 1_000_000L;
+            if (remaining <= 0) return new Page(List.of(), after, missed);
+            wait(remaining);
+        }
     }
 }

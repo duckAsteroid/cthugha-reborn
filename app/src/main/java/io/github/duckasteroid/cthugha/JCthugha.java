@@ -103,7 +103,8 @@ public class JCthugha extends ParamNode implements Closeable {
 	public FlashPhase flashPhase = new FlashPhase();
 	public final QuotePhase quotePhase = new QuotePhase(this);
 	public final WavePhase wavePhase = new WavePhase(this);
-	public final VideoPhase videoPhase = new VideoPhase();
+	/** Not final so tests can give it their own library, as with {@link #flashPhase}. */
+	public VideoPhase videoPhase = new VideoPhase();
 	public final DebugBeatsPhase debugBeatsPhase = new DebugBeatsPhase(this);
 
 	public PaletteMap paletteMap;

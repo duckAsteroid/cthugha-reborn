@@ -1,7 +1,10 @@
 ---
 type: feature
-status: designed
+status: done
 updated: 2026-12-28
+docs_impact:
+  - docs/REMOTE_CONTROL.md
+  - CLAUDE.md
 ---
 # Agent guidance and interactive MCP use
 
@@ -40,12 +43,12 @@ _None._
 
 ## Acceptance criteria
 
-- [ ] A `guide(topic?)` MCP tool serves hand-written Markdown topics from `app/src/main/resources/mcp/guide/`: `overview`, `flame`, `colour`, `elements`, `motion`, `looks`, plus one per workflow (`controller`, `build_look`, `curate_configs`, `vj`); no topic lists them with one-line summaries. The user has reviewed the first draft.
-- [ ] A test checks that every parameter path the guide names in backticks exists in the live tree or a `describe` template, so a rename fails the build.
-- [ ] The server instructions say briefly what Cthugha is and point to `guide`, the prompts and the Preferences document.
-- [ ] MCP prompts `controller(mood?)`, `build_look(brief)`, `curate_configs` and `vj(track?)` are listed and return their workflow as described in Q2, each starting by reading the Preferences (covered by a test listing and getting them).
-- [ ] `wait_for(kinds?, types?, since?, timeout?)` blocks until a matching event-log entry or the timeout (default 30 s, max 120 s), wakes as soon as an entry is logged, returns the entries, `next` and `audio_state` (or `timed_out: true`), and answers `429 too_many_waits` to a third concurrent wait (covered by tests).
-- [ ] A Feedback tab (shown only when MCP is on) has Love it, Not this, More, Less, Calmer, Busier, Darker, Brighter and Undo actions, a `Message` field with `Send`, each press logging a `feedback` event with the verdict or message and the `audio_state`, and confirming on screen (covered by a test).
-- [ ] The Feedback tab's `Preferences` text field is saved to `preferences.md`, restored on start, not shipped and not part of screen configs (covered by a test).
-- [ ] `docs/REMOTE_CONTROL.md` (MCP: `guide`, prompts, `wait_for`, `feedback` events, Feedback tab, Preferences) and `CLAUDE.md` describe them.
-- [ ] `./gradlew test` passes.
+- [x] A `guide(topic?)` MCP tool serves hand-written Markdown topics from `app/src/main/resources/mcp/guide/`: `overview`, `flame`, `colour`, `elements`, `motion`, `looks`, plus one per workflow (`controller`, `build_look`, `curate_configs`, `vj`); no topic lists them with one-line summaries. The user has reviewed the first draft.
+- [x] A test checks that every parameter path the guide names in backticks exists in the live tree or a `describe` template, so a rename fails the build.
+- [x] The server instructions say briefly what Cthugha is and point to `guide`, the prompts and the Preferences document.
+- [x] MCP prompts `controller(mood?)`, `build_look(brief)`, `curate_configs` and `vj(track?)` are listed and return their workflow as described in Q2, each starting by reading the Preferences (covered by a test listing and getting them).
+- [x] `wait_for(kinds?, types?, since?, timeout?)` blocks until a matching event-log entry or the timeout (default 30 s, max 120 s), wakes as soon as an entry is logged, returns the entries, `next` and `audio_state` (or `timed_out: true`), and answers `429 too_many_waits` to a third concurrent wait (covered by tests).
+- [x] A Feedback tab (shown only when MCP is on) has Love it, Not this, More, Less, Calmer, Busier, Darker, Brighter and Undo actions, a `Message` field with `Send`, each press logging a `feedback` event with the verdict or message and the `audio_state`, and confirming on screen (covered by a test).
+- [x] The Feedback tab's `Preferences` text field is saved to `preferences.md`, restored on start, not shipped and not part of screen configs (covered by a test).
+- [x] `docs/REMOTE_CONTROL.md` (MCP: `guide`, prompts, `wait_for`, `feedback` events, Feedback tab, Preferences) and `CLAUDE.md` describe them.
+- [x] `./gradlew test` passes.

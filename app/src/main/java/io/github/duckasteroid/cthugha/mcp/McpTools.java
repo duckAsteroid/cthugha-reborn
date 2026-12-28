@@ -14,6 +14,7 @@ import io.github.duckasteroid.cthugha.reference.ParamReference;
 import io.github.duckasteroid.cthugha.remote.ParamOperations;
 import io.github.duckasteroid.cthugha.remote.ParamSerializer;
 import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.server.McpStatelessServerFeatures;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -65,6 +66,12 @@ public final class McpTools {
     private static final float JPEG_QUALITY = 0.85f;
     private static final long CAPTURE_TIMEOUT_SECONDS = 5;
     private static final Logger LOG = LoggerFactory.getLogger(McpTools.class);
+    static final int DEFAULT_WAIT_SECONDS = 30;
+    static final int MAX_WAIT_SECONDS = 120;
+    /** Waits that may run at once: each holds one of the remote server's few Jetty threads. */
+    static final int MAX_CONCURRENT_WAITS = 2;
+    private static final int WAIT_LIMIT = 50;
+    private final java.util.concurrent.Semaphore waits = new java.util.concurrent.Semaphore(MAX_CONCURRENT_WAITS);
     /** Thumbnails on a contact sheet by default (6×4). */
     static final int SHEET_COUNT = 24;
     /** Palette strips on a contact sheet by default. */
@@ -111,6 +118,11 @@ public final class McpTools {
     /** Every tool with its handler. */
     public List<SyncToolSpecification> specifications() {
         List<SyncToolSpecification> specs = new ArrayList<>();
+        specs.add(tool("guide",
+                "How Cthugha works and how its parts map to the parameters you control, plus how to run "
+                        + "each workflow. Read \"overview\" first. Without a topic, lists the topics.",
+                schema(prop("topic", "string", "One of " + String.join(", ", Guide.TOPICS) + ".")),
+                this::guide));
         specs.add(tool("describe",
                 "The parameter reference: every path in the tree with its type, range, default, options, "
                         + "key bindings and description, plus templates for creating waves, animation packages "
@@ -221,6 +233,20 @@ public final class McpTools {
                         + "key, section, last event, …).",
                 schema(),
                 (ctx, args) -> services == null ? error(503, "unavailable") : json(services.audioState())));
+        specs.add(tool("wait_for",
+                "Waits until something happens: a music event (drop, breakdown, track change, …), a "
+                        + "person's feedback from the phone, a trigger firing, a change, or a binding error. "
+                        + "Returns the matching events, next (pass it as since next time so nothing is missed) "
+                        + "and audio_state; or timed_out with audio_state. Use it instead of polling events.",
+                schema(prop("kinds", "array", "Event kinds to wait for: music, feedback, trigger, change, "
+                                + "binding_error. Default: any kind (music only, if types is given)."),
+                        prop("types", "array", "Music event types to wait for, e.g. drop, breakdown_start, "
+                                + "buildup_start, track_change, section_change, music_start, silence_start."),
+                        prop("since", "integer", "Count only events after this sequence number (an earlier "
+                                + "answer's next). Default: only new events."),
+                        prop("timeout", "number", "Seconds to wait (default " + DEFAULT_WAIT_SECONDS
+                                + ", max " + MAX_WAIT_SECONDS + ").")),
+                this::waitFor));
         specs.add(tool("events",
                 "What happened recently, oldest first: music events, trigger firings, binding errors appearing "
                         + "or clearing, and changes made through the API or MCP. Pass the previous answer's next "
@@ -304,6 +330,90 @@ public final class McpTools {
                         "image/" + format).build())
                 .addTextContent(write(meta))
                 .build();
+    }
+
+    private CallToolResult guide(Object ctx, Map<String, Object> args) {
+        String topic = str(args, "topic");
+        if (topic == null || topic.isBlank()) return json(Map.of("topics", Guide.index()));
+        String text = Guide.topic(topic.strip().toLowerCase(Locale.ROOT));
+        return text == null ? error(404, "no_such_topic") : text(text);
+    }
+
+    private CallToolResult waitFor(Object ctx, Map<String, Object> args) {
+        if (eventLog == null) return error(503, "unavailable");
+        List<String> kinds = strings(args.get("kinds"));
+        List<String> types = strings(args.get("types"));
+        if (kinds.isEmpty() && !types.isEmpty()) kinds = List.of("music");
+        Double timeoutArg = num(args, "timeout");
+        double timeout = timeoutArg == null ? DEFAULT_WAIT_SECONDS : timeoutArg;
+        if (timeout < 0 || timeout > MAX_WAIT_SECONDS) return error(400, "invalid_timeout");
+        Number since = (Number) args.get("since");
+        List<String> k = kinds;
+        java.util.function.Predicate<EventLog.Entry> match = e ->
+                (k.isEmpty() || k.contains(e.kind()))
+                        && (types.isEmpty() || !e.kind().equals("music") || types.contains(String.valueOf(e.fields().get("type"))));
+        if (!waits.tryAcquire()) return error(429, "too_many_waits");
+        EventLog.Page page;
+        try {
+            page = eventLog.await(since == null ? null : since.longValue(), match, WAIT_LIMIT, Math.round(timeout * 1000));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return error(503, "interrupted");
+        } finally {
+            waits.release();
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (page.events().isEmpty()) out.put("timed_out", true);
+        out.put("next", page.next());
+        out.put("missed", page.missed());
+        out.put("events", page.events().stream().map(EventLog.Entry::toMap).toList());
+        if (services != null) out.put("audio", services.audioState());
+        return json(out);
+    }
+
+    /** A list-of-strings argument; a single string counts as a list of one. */
+    private static List<String> strings(Object v) {
+        if (v instanceof List<?> l) return l.stream().map(String::valueOf).toList();
+        if (v instanceof String s && !s.isBlank()) return List.of(s);
+        return List.of();
+    }
+
+    /** The workflows as MCP prompts: each answers its guide topic, with the arguments given. */
+    public List<McpStatelessServerFeatures.SyncPromptSpecification> prompts() {
+        return List.of(
+                prompt("controller", "Drive the visuals for you: you watch and say what works, it adjusts.",
+                        arg("mood", "A mood or style to aim for, e.g. \"icy and slow\".", false)),
+                prompt("build_look", "Build one look from a description, check it and save it.",
+                        arg("brief", "What the look should be, e.g. \"warm, slow spirals, sparse waves\".", true)),
+                prompt("curate_configs", "Review saved configs, write their notes and suggest duplicates to remove."),
+                prompt("vj", "Perform a track: react to its drops, breakdowns and build-ups as it plays.",
+                        arg("track", "The track or style being played.", false)));
+    }
+
+    private McpStatelessServerFeatures.SyncPromptSpecification prompt(String name, String description,
+                                                                     McpSchema.PromptArgument... arguments) {
+        McpSchema.Prompt prompt = McpSchema.Prompt.builder(name).description(description)
+                .arguments(List.of(arguments)).build();
+        return new McpStatelessServerFeatures.SyncPromptSpecification(prompt, (ctx, request) -> {
+            StringBuilder text = new StringBuilder("You are controlling Cthugha Reborn, a music visualiser, through "
+                    + "its MCP tools. If you haven't yet, read guide(topic: \"overview\") first. Then follow this "
+                    + "workflow.\n\n").append(Guide.topic(name));
+            Map<String, Object> given = request.arguments() == null ? Map.of() : request.arguments();
+            for (McpSchema.PromptArgument a : arguments) {
+                Object v = given.get(a.name());
+                if (v != null && !v.toString().isBlank()) {
+                    text.append("\n\n").append(Character.toUpperCase(a.name().charAt(0))).append(a.name().substring(1))
+                            .append(": ").append(v);
+                }
+            }
+            return McpSchema.GetPromptResult.builder(List.of(new McpSchema.PromptMessage(
+                    McpSchema.Role.USER, McpSchema.TextContent.builder(text.toString()).build())))
+                    .description(description).build();
+        });
+    }
+
+    private static McpSchema.PromptArgument arg(String name, String description, boolean required) {
+        return McpSchema.PromptArgument.builder(name).description(description).required(required).build();
     }
 
     private CallToolResult events(Object ctx, Map<String, Object> args) {
@@ -558,6 +668,7 @@ public final class McpTools {
         Map<String, Object> s = new LinkedHashMap<>();
         if (type != null) {
             s.put("type", type);
+            if (type.equals("array")) s.put("items", Map.of("type", "string"));
         } else {
             s.put("type", List.of("number", "boolean", "string"));
         }

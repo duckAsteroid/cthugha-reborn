@@ -117,18 +117,25 @@ public class VideoPhase implements RenderPhase {
     // for the remote UI's timeline playhead — see UiHint.POSITION_OF.
     public final DoubleParameter position = new DoubleParameter("Position", 0.0, 1_000_000.0, 0.0);
 
-    private final VideoLibrary videoLibrary = new VideoLibrary(Paths.get("videos"));
+    private final VideoLibrary videoLibrary;
 
     // Picked eagerly at construction (not in init()) because CthughaWindow calls
     // registerActions() — via ActionTreeBuilder.build() — BEFORE init(), so registerActions()
     // cannot gate on any GL resource (e.g. `shader`) that init() creates; it needs a signal
     // for "is there a video to play" that already exists at construction time. Also the source
     // of truth VideosLibraryNode reads to sync its picker's initial selection.
-    private volatile VideoEntry currentEntry =
-            videoLibrary.entries().isEmpty() ? null : videoLibrary.random();
-    {
-        // Seed the initial chapter selection from currentEntry's own defaultChapter (if any) —
-        // this instance initializer runs after both `chapter` and `currentEntry` above are set,
+    private volatile VideoEntry currentEntry;
+
+    /** Plays videos from {@code videos/} in the working directory. */
+    public VideoPhase() {
+        this(new VideoLibrary(Paths.get("videos")));
+    }
+
+    /** Plays videos from {@code library}. */
+    public VideoPhase(VideoLibrary library) {
+        this.videoLibrary = library;
+        this.currentEntry = library.entries().isEmpty() ? null : library.random();
+        // Seed the initial chapter selection from currentEntry's own defaultChapter (if any),
         // mirroring what loadVideo does on every later switch.
         chapter.setValue(resolveDefaultChapterIndex(currentEntry));
     }

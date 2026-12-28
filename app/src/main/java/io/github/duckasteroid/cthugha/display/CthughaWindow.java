@@ -16,6 +16,7 @@ import com.asteroid.duck.opengl.util.resources.texture.Texture;
 import com.asteroid.duck.opengl.util.resources.texture.Wrap;
 import com.asteroid.duck.opengl.util.resources.texture.TextureUnit;
 import io.github.duckasteroid.cthugha.ActionTreeBuilder;
+import io.github.duckasteroid.cthugha.feedback.FeedbackNode;
 import io.github.duckasteroid.cthugha.JCthugha;
 import io.github.duckasteroid.cthugha.binding.ScriptHelpers;
 import io.github.duckasteroid.cthugha.config.Config;
@@ -401,6 +402,10 @@ public class CthughaWindow extends GLWindow {
         if (remoteConfig != null && remoteConfig.enabled) {
             tokenStore = new TokenStore(remoteConfig.fixedToken);
             broadcaster = new RemoteEventBroadcaster();
+            if (remoteConfig.mcp) {
+                // The Feedback tab is a channel to an MCP agent, so it exists only when MCP is on.
+                cthugha.addChild(new FeedbackNode(cthugha.eventLog, this::audioState, Paths.get("preferences.md")));
+            }
             remoteServer = new RemoteServer(cthugha, cthugha.bindings, tokenStore, broadcaster, remoteConfig, actionContext,
                     () -> cthugha.libraryManagerEnabled.value);
             remoteServer.setEventLog(cthugha.eventLog);

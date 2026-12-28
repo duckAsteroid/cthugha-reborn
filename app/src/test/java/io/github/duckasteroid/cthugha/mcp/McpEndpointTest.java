@@ -28,6 +28,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -191,6 +192,63 @@ class McpEndpointTest {
     }
 
     @Test
+    void guideListsTopicsAndServesThem() throws Exception {
+        JsonNode topics = textOf(call("guide", Map.of())).get("topics");
+        assertTrue(topics.has("overview") && topics.has("controller"), topics.toString());
+        JsonNode overview = call("guide", Map.of("topic", "overview"));
+        assertTrue(overview.at("/content/0/text").asText().startsWith("# Overview"));
+        assertEquals("no_such_topic", textOf(call("guide", Map.of("topic", "nope"))).get("error").asText());
+    }
+
+    @Test
+    void promptsAreListedAndCarryTheirWorkflowAndArguments() throws Exception {
+        JsonNode prompts = rpc("prompts/list", Map.of()).at("/result/prompts");
+        var names = new java.util.HashSet<String>();
+        prompts.forEach(p -> names.add(p.get("name").asText()));
+        assertEquals(java.util.Set.of("controller", "build_look", "curate_configs", "vj"), names);
+
+        JsonNode got = rpc("prompts/get", Map.of("name", "controller", "arguments", Map.of("mood", "icy and slow")))
+                .at("/result/messages/0/content/text");
+        assertTrue(got.asText().contains("# Controller"), got.asText());
+        assertTrue(got.asText().endsWith("Mood: icy and slow"), got.asText());
+    }
+
+    @Test
+    void waitForReturnsTheNextMatchingEvent() throws Exception {
+        long since = textOf(call("events", Map.of("limit", 1))).get("next").asLong();
+        Thread.ofVirtual().start(() -> {
+            try {
+                Thread.sleep(300);
+            } catch (InterruptedException ignored) { }
+            eventLog.log("music", "type", "section_change");
+            eventLog.log("music", "type", "drop");
+        });
+        long start = System.nanoTime();
+        JsonNode r = textOf(call("wait_for", Map.of("types", List.of("drop"), "since", since, "timeout", 10)));
+        assertTrue((System.nanoTime() - start) / 1e9 < 5, "woke on the event, not the timeout");
+        assertEquals(1, r.get("events").size(), r.toString());
+        assertEquals("drop", r.at("/events/0/type").asText());
+        assertEquals(120.0, r.at("/audio/bpm").asDouble(), "with the audio state");
+
+        JsonNode timedOut = textOf(call("wait_for", Map.of("kinds", List.of("feedback"), "timeout", 0.2)));
+        assertTrue(timedOut.get("timed_out").asBoolean());
+        assertEquals("invalid_timeout", textOf(call("wait_for", Map.of("timeout", 500))).get("error").asText());
+    }
+
+    @Test
+    void aThirdConcurrentWaitIsRefused() throws Exception {
+        var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+        var a = pool.submit(() -> call("wait_for", Map.of("timeout", 3)));
+        var b = pool.submit(() -> call("wait_for", Map.of("timeout", 3)));
+        Thread.sleep(500);
+        assertEquals("too_many_waits", textOf(call("wait_for", Map.of("timeout", 1))).get("error").asText());
+        eventLog.log("change", "op", "test");
+        assertEquals(1, textOf(a.get()).get("events").size());
+        assertEquals(1, textOf(b.get()).get("events").size());
+        pool.close();
+    }
+
+    @Test
     void rejectsMissingOrWrongToken() throws Exception {
         String init = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}";
         assertEquals(401, post(init, null).statusCode());
@@ -215,7 +273,7 @@ class McpEndpointTest {
         tools.forEach(t -> names.add(t.get("name").asText()));
         for (String n : new String[] {"describe", "get_params", "set_value", "run_action", "set_animation",
                 "remove_animation", "add_trigger", "edit_trigger", "remove_trigger", "screenshot", "audio_state",
-                "events"}) {
+                "events", "guide", "wait_for", "preview", "contact_sheet", "palette_colours"}) {
             assertTrue(names.contains(n), "missing tool " + n);
         }
     }
