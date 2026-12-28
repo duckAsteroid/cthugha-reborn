@@ -3,6 +3,7 @@ package io.github.duckasteroid.cthugha.remote;
 import com.asteroid.duck.opengl.util.timer.StaticClock;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.duckasteroid.cthugha.JCthugha;
 import io.github.duckasteroid.cthugha.binding.BindingSystem;
 import io.github.duckasteroid.cthugha.binding.EdgeTriggeredBinding;
 import io.github.duckasteroid.cthugha.binding.ScriptParameter;
@@ -12,6 +13,8 @@ import io.github.duckasteroid.cthugha.params.action.ActionContext;
 import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 import io.github.duckasteroid.cthugha.params.values.StringParameter;
+import io.github.duckasteroid.cthugha.quote.Quote;
+import io.github.duckasteroid.cthugha.quote.QuotesLibraryNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +33,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -416,6 +420,21 @@ class RemoteServerTest {
     // fields. ScriptParameter (a CompilableValue) also flows through here whenever a script-typed
     // leaf is edited directly rather than through a dedicated sub-resource — edge-triggered
     // bindings' own condition script rides the dedicated /triggers routes instead (see below).
+
+    @Test
+    void customQuoteCanBePushedOverRest() throws Exception {
+        JCthugha app = new JCthugha();
+        root.addChild(new QuotesLibraryNode(List.of(new Quote("library quote", "someone")), app));
+
+        assertEquals(200, send("PATCH", "/api/v1/params/Quotes/Custom/Text", "{\"value\":\"Drop incoming\"}").statusCode());
+        assertEquals(200, send("PATCH", "/api/v1/params/Quotes/Custom/Author", "{\"value\":\"the DJ\"}").statusCode());
+        assertEquals(null, app.getCurrentQuote(), "setting the fields alone shows nothing");
+
+        HttpResponse<String> resp = send("POST", "/api/v1/params/Quotes/Custom/Show/execute", null);
+
+        assertEquals(200, resp.statusCode());
+        assertEquals(new Quote("Drop incoming", "the DJ"), app.getCurrentQuote());
+    }
 
     @Test
     void patchStringSetsPlainValue() throws Exception {

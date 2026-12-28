@@ -124,8 +124,9 @@ public class JCthugha extends ParamNode implements Closeable {
 
 
 	private final RandomQuoteSource quoteSource = new RandomQuoteSource();
-	private volatile Quote currentQuote = null;
-	private Instant quoteExpiry = null;
+	/** The quote on screen and when it expires, published together so readers never see one without the other. */
+	private record ShownQuote(Quote quote, Instant expiry) {}
+	private volatile ShownQuote shownQuote = null;
 	private volatile String pendingNotification = null;
 
 	public JCthugha() {
@@ -253,11 +254,8 @@ public class JCthugha extends ParamNode implements Closeable {
 	}
 
 	public Quote getCurrentQuote() {
-		if (currentQuote != null && Instant.now().isBefore(quoteExpiry)) {
-			return currentQuote;
-		}
-		currentQuote = null;
-		return null;
+		ShownQuote shown = shownQuote;
+		return shown != null && Instant.now().isBefore(shown.expiry()) ? shown.quote() : null;
 	}
 
 	public ByteBuffer getTranslateBuffer() {
@@ -324,10 +322,13 @@ public class JCthugha extends ParamNode implements Closeable {
 		showQuote(quoteSource.nextQuote());
 	}
 
-	/** Shows a specific quote (e.g. picked from the remote UI's Quotes tab). */
+	/**
+	 * Shows a specific quote for the Quotes tab's Duration — one picked from the library, or a
+	 * custom one pushed through the Quotes tab's Custom group. Safe to call from any thread.
+	 */
 	public void showQuote(Quote quote) {
-		currentQuote = quote;
-		quoteExpiry = Instant.now().plus(Duration.ofMillis(Math.round(quotePhase.duration.value * 1000.0)));
+		Instant expiry = Instant.now().plus(Duration.ofMillis(Math.round(quotePhase.duration.value * 1000.0)));
+		shownQuote = new ShownQuote(quote, expiry);
 	}
 
 	/** All quotes available for selection in the remote UI's Quotes tab. */

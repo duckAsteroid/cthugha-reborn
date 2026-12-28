@@ -101,6 +101,9 @@ class ActionTreePathTest {
             "Images/Random",
             "Images/Flash White",
             "Quotes/Random",
+            "Quotes/Custom/Text",
+            "Quotes/Custom/Author",
+            "Quotes/Custom/Show",
             "General/Notifications",
             "Quotes/Toggle Quote Mode",
             // Translation

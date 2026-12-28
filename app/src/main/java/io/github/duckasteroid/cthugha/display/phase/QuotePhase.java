@@ -69,6 +69,8 @@ public class QuotePhase implements RenderPhase {
     private StringRenderer quoteRenderer;
     private StringRenderer attrRenderer;
     private Quote lastQuote = null;
+    /** Whether the current quote has an attribution line (a blank author draws none). */
+    private boolean hasAttribution = false;
     private String attrPosition;
     private String attrAlign;
 
@@ -149,7 +151,7 @@ public class QuotePhase implements RenderPhase {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         quoteRenderer.doRender(ctx);
-        attrRenderer.doRender(ctx);
+        if (hasAttribution) attrRenderer.doRender(ctx);
         glDisable(GL_BLEND);
         textFBO.unbind();
 
@@ -176,7 +178,7 @@ public class QuotePhase implements RenderPhase {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         quoteRenderer.doRender(ctx);
-        attrRenderer.doRender(ctx);
+        if (hasAttribution) attrRenderer.doRender(ctx);
         glDisable(GL_BLEND);
     }
 
@@ -235,9 +237,10 @@ public class QuotePhase implements RenderPhase {
      */
     private void updateLayout(Quote quote) {
         String quoteText = quote.quote();
-        String attrText  = "— " + quote.author();
+        hasAttribution = quote.author() != null && !quote.author().isBlank();
+        String attrText  = hasAttribution ? "— " + quote.author() : "";
         quoteRenderer.setText(quoteText);
-        attrRenderer.setText(attrText);
+        if (hasAttribution) attrRenderer.setText(attrText); // not drawn otherwise
 
         FontTexture attrFont  = attrRenderer.getFontTexture();
         FontTexture quoteFont = quoteRenderer.getFontTexture();

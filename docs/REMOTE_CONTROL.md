@@ -206,6 +206,17 @@ Invokes an `Action` node (`Action.execute(actionContext)`). Returns `{}` on succ
 #### `POST /api/v1/params/{path}/randomise`
 Calls `node.randomise(rng)` on the specified node (a fresh `java.util.Random` per call). Works on containers (randomises all descendants) or individual leaves. Returns the updated node JSON for a leaf, `{}` for a container.
 
+#### Example: pushing a quote
+The Quotes tab's `Custom` group shows a quote of your own, e.g. from a script or agent. Set the text and author, then run `Show`; it displays like a library quote, for the Quotes tab's `Duration`, in its render mode and transform. A blank `Author` draws no attribution line, and `Show` with a blank `Text` shows nothing. Pushed quotes are not added to the library or saved.
+
+```
+PATCH /api/v1/params/Quotes/Custom/Text      {"value": "Drop incoming"}
+PATCH /api/v1/params/Quotes/Custom/Author    {"value": "the DJ"}
+POST  /api/v1/params/Quotes/Custom/Show/execute
+```
+
+A trigger targeting `Quotes/Custom/Show` shows the current text each time its condition fires (e.g. `music.drop()`).
+
 ### Parameter Reference
 
 #### `GET /api/v1/reference`
