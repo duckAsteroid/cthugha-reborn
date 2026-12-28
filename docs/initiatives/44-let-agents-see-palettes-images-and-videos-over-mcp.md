@@ -1,6 +1,6 @@
 ---
 type: feature
-status: draft
+status: designed
 tags: [agent-control]
 updated: 2026-12-28
 ---
@@ -35,4 +35,10 @@ The likely shape is a contact sheet per library (one image with a labelled grid 
 
 ## Acceptance criteria
 
-_What must be true when this is done._
+- [ ] MCP `preview(path, option?)` returns image content for one option of any `EnumParameter` whose options carry preview URLs (palette `Map`, `Image`, `Video` today), by option index, or the current value when `option` is left out; a selector without previews, or an index out of range, answers an error with the REST-style code (covered by a test).
+- [ ] `preview` of a video returns a filmstrip: one thumbnail per chapter (10% into the chapter, labelled with its name, up to 6), or 4 evenly spaced frames for a video without chapters, generated once and cached beside the existing thumbnail.
+- [ ] MCP `contact_sheet(path, group?, from?, count?)` returns one image, a grid of the selector's options, each cell labelled with its option index and name; `group` limits it to one image folder or video primary theme; `count` defaults to 24 for images and videos and 32 strips for palettes; the text part lists the indices shown and the total (covered by a test).
+- [ ] MCP `palette_colours(path, option?, samples? = 16)` returns index→hex pairs at evenly spaced indices including 0 and the last entry, all entries when `samples` is the palette size, without making the palette active (covered by a test).
+- [ ] Previews reuse the REST thumbnail code (`MapFileReader.writePreview`, `RandomImageSource.loadThumbnail`, `VideoLibrary.thumbnailFile`); Q5 is settled and recorded.
+- [ ] `docs/REMOTE_CONTROL.md` (MCP tools table) and `CLAUDE.md` describe the new tools.
+- [ ] `./gradlew test` passes.
