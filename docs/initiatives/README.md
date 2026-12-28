@@ -32,8 +32,6 @@ Planned work for Cthugha Reborn: features, fixes, performance and tooling for th
 | 14 | [Random saved tab preset action](14-random-saved-tab-preset-action.md) | feature | draft | — | 0 | — |
 | 15 | [Regenerate action to reseed partly-random tab generators](15-regenerate-action-to-reseed-partly-random-tab-generators.md) | feature | draft | — | 0 | — |
 | 16 | [Per-type notification toggles](16-per-type-notification-toggles.md) | feature | draft | — | 0 | — |
-| 18 | [MCP interface for agent control and scripting](18-mcp-interface-for-agent-control-and-scripting.md) | feature | draft | — | 6 | — |
-| 19 | [Live quotes from an external source](19-live-quotes-from-an-external-source.md) | feature | draft | — | 0 | — |
 | 22 | [Migrate to Jackson 3](22-migrate-to-jackson-3.md) | chore | draft | — | 0 | — |
 | 23 | [Migrate the remote server to Javalin 7](23-migrate-the-remote-server-to-javalin-7.md) | chore | draft | — | 0 | — |
 | 24 | [Migrate tests to JUnit 6](24-migrate-tests-to-junit-6.md) | chore | draft | — | 0 | — |
@@ -45,6 +43,7 @@ Planned work for Cthugha Reborn: features, fixes, performance and tooling for th
 | 40 | [More pulse layers and a Blend mode](40-more-pulse-layers-and-a-blend-mode.md) | feature | draft | — | 0 | — |
 | 41 | [Show a group's live status in its collapsed header](41-show-a-group-s-live-status-in-its-collapsed-header.md) | feature | draft | — | 0 | — |
 | 42 | [Icons and families for tab generators in the remote UI](42-icons-and-families-for-tab-generators-in-the-remote-ui.md) | feature | draft | — | 2 | — |
+| 43 | [Controllable simulated audio feed over the API and MCP](43-controllable-simulated-audio-feed-over-the-api-and-mcp.md) | feature | draft | — | 8 (+1 impl.) | — |
 
 ### Dependencies
 
@@ -55,8 +54,6 @@ flowchart RL
   n14["✏️ 14 Random saved tab preset action"]
   n15["✏️ 15 Regenerate action to reseed partly-random tab generators"]
   n16["✏️ 16 Per-type notification toggles"]
-  n18["✏️ 18 MCP interface for agent control and scripting"]
-  n19["✏️ 19 Live quotes from an external source"]
   n22["✏️ 22 Migrate to Jackson 3"]
   n23["✏️ 23 Migrate the remote server to Javalin 7"]
   n24["✏️ 24 Migrate tests to JUnit 6"]
@@ -68,6 +65,7 @@ flowchart RL
   n40["✏️ 40 More pulse layers and a Blend mode"]
   n41["✏️ 41 Show a group's live status in its collapsed header"]
   n42["✏️ 42 Icons and families for tab generators in the remote UI"]
+  n43["✏️ 43 Controllable simulated audio feed over the API and MCP"]
   n1["✅ <s>1 Size the internal render buffer from the display at a chosen resolution</s>"]
   n8["✅ <s>8 Make the flame simulation independent of display frame rate</s>"]
   n3["✅ <s>3 Update all dependencies to their latest releases</s>"]
@@ -89,8 +87,6 @@ flowchart RL
   click n14 href "14-random-saved-tab-preset-action.md"
   click n15 href "15-regenerate-action-to-reseed-partly-random-tab-generators.md"
   click n16 href "16-per-type-notification-toggles.md"
-  click n18 href "18-mcp-interface-for-agent-control-and-scripting.md"
-  click n19 href "19-live-quotes-from-an-external-source.md"
   click n22 href "22-migrate-to-jackson-3.md"
   click n23 href "23-migrate-the-remote-server-to-javalin-7.md"
   click n24 href "24-migrate-tests-to-junit-6.md"
@@ -102,6 +98,7 @@ flowchart RL
   click n40 href "40-more-pulse-layers-and-a-blend-mode.md"
   click n41 href "41-show-a-group-s-live-status-in-its-collapsed-header.md"
   click n42 href "42-icons-and-families-for-tab-generators-in-the-remote-ui.md"
+  click n43 href "43-controllable-simulated-audio-feed-over-the-api-and-mcp.md"
   click n1 href "01-cap-the-internal-render-resolution-at-high-window-sizes.md"
   click n8 href "08-make-the-flame-simulation-independent-of-display-frame-rate.md"
   click n3 href "03-update-all-dependencies-to-their-latest-releases.md"
@@ -112,7 +109,7 @@ flowchart RL
 
 ### Themes
 
-- **agent-control** — Driving and documenting the app programmatically: parameter-tree docs, MCP, live content · 2 open, 1 closed or deferred
+- **agent-control** — Driving and documenting the app programmatically: parameter-tree docs, MCP, live content · 1 open, 5 closed or deferred
 - **audio** · 2 open, 3 closed or deferred
 - **remote-ui** — Work mostly in the React remote UI (:remote-ui) · 3 open, 2 closed or deferred
 - **render-core** — Fixes that land upstream in the render-core library, then get picked up here · 1 open, 5 closed or deferred
@@ -137,6 +134,8 @@ flowchart RL
 | 11 | [Bring CLAUDE.md up to date with the current codebase](11-bring-claude-md-up-to-date-with-the-current-codebase.md) | docs | 2026-10-24 |
 | 13 | [Gradient-based palette designer](13-gradient-based-palette-designer.md) | feature | 2026-12-28 |
 | 17 | [Browsable documentation of the parameter tree](17-browsable-documentation-of-the-parameter-tree.md) | feature | 2026-12-28 |
+| 18 | [MCP interface for agent control and scripting](18-mcp-interface-for-agent-control-and-scripting.md) | feature | 2026-12-28 |
+| 19 | [Live quotes from an external source](19-live-quotes-from-an-external-source.md) | feature | 2026-12-28 |
 | 20 | [Named animation packages with their own dials](20-named-animation-packages-with-their-own-dials.md) | feature | 2026-10-25 |
 | 21 | [Make TransformParams easy to animate](21-make-transformparams-easy-to-animate.md) | feature | 2026-10-25 |
 | 26 | [Fix render-core's Agent-Docs manifest artifact name upstream](26-fix-render-core-s-agent-docs-manifest-artifact-name-upstream.md) | bug | 2026-10-25 |
@@ -148,6 +147,9 @@ flowchart RL
 | 36 | [Remove the old beat-detection bands](36-remove-the-old-beat-detection-bands.md) | refactor | 2026-11-22 |
 | 37 | [Music state in scripts: intensity, sections, drops and key](37-music-state-in-scripts-intensity-sections-drops-and-key.md) | feature | 2026-11-22 |
 | 38 | [A pulse layer on the translation table for music-driven flow](38-a-pulse-layer-on-the-translation-table-for-music-driven-flow.md) | feature | 2026-12-26 |
+| 44 | [Let agents see palettes, images and videos over MCP](44-let-agents-see-palettes-images-and-videos-over-mcp.md) | feature | 2026-12-28 |
+| 45 | [Attribution on saved screen configs](45-attribution-on-saved-screen-configs.md) | feature | 2026-12-28 |
+| 46 | [Agent guidance and interactive MCP use](46-agent-guidance-and-interactive-mcp-use.md) | feature | 2026-12-28 |
 
 ### Closed
 
