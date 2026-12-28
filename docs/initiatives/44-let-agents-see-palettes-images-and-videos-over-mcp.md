@@ -22,9 +22,12 @@ The likely shape is a contact sheet per library (one image with a labelled grid 
 
 - [18 MCP interface for agent control and scripting](18-mcp-interface-for-agent-control-and-scripting.md) — builds on its MCP endpoint and tool set (`mcp/McpTools`)
 
+## Decisions
+
+- **Q1** By selector path and option index, e.g. `preview(path: "Render/…/Palette/Map", option: 12)`: the same index `set_value` takes, so there is no name lookup and no ambiguity between video titles (the video selector shows `VideoEntry::title`, which need not be unique, while its preview is keyed by `file()`). It works for any `EnumParameter` with preview URLs (palette `Map`, `Image`, `Video` today), so a new previewable selector needs no new tool code. Leaving `option` out previews the current value.
+
 ## Open questions
 
-- **Q1** How does a tool name the item to preview? By library and name (e.g. `preview(library: "palette", name: "FIRE")`), or by the selector's path and option index (e.g. `preview(path: "Render/Palette/Palette", option: 12)`), which matches what `set_value` takes?
 - **Q2** Is there a contact-sheet tool (one image with a labelled grid of a whole library's thumbnails), and if so, how is a large library split up? E.g. pages of N items, or a filter by tag (videos and images have tags).
 - **Q3** Are palettes also returned as data, and in what form: the full list of colours as hex (256 entries for every shipped `.MAP`), a reduced form (e.g. 16 evenly spaced colours), or a computed summary (brightness ramp, dominant hues)?
 - **Q4** Does a video preview show one frame (the existing thumbnail) or several (e.g. one per chapter, or a few evenly spaced frames), given that a single frame may not represent a video's motion or content?
