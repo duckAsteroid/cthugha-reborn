@@ -26,6 +26,7 @@ public class CircleInversion extends ParamNode implements TabGenerator {
 
   public CircleInversion() {
     super("Circle Inversion");
+    withDescription("Inverts the image through a circle, swapping inside and outside so straight lines curve and the centre bursts outward.");
     initChildren(center, radius);
     withResetAction();
 

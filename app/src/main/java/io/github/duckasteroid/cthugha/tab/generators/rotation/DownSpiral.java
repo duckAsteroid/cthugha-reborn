@@ -16,6 +16,7 @@ import java.nio.ShortBuffer;
 import java.util.Random;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 
+/** Spirals the image around the screen centre, the displacement growing with distance from the centre. */
 @AutoService(TabGenerator.class)
 public class DownSpiral extends ParamNode implements TabGenerator {
   public DoubleParameter a = new DoubleParameter("A", 0, 5, 0.75);
@@ -23,6 +24,7 @@ public class DownSpiral extends ParamNode implements TabGenerator {
 
   public DownSpiral() {
     super("Down spiral tab");
+    withDescription("Spirals the image around the screen centre, the displacement growing with distance from the centre.");
     initChildren(a,b);
     withResetAction();
 

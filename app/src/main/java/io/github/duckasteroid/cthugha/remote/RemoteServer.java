@@ -3,6 +3,8 @@ package io.github.duckasteroid.cthugha.remote;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.asteroid.duck.opengl.util.keys.KeyRegistry;
+import io.github.duckasteroid.cthugha.reference.ParamReference;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.HttpResponseException;
@@ -63,6 +65,7 @@ public class RemoteServer {
 
     private Javalin app;
     private volatile Runnable onFirstAuth;
+    private volatile KeyRegistry keys;
     private final AtomicBoolean firstAuthFired = new AtomicBoolean(false);
     private final RandomImageSource imageSource = new RandomImageSource(Paths.get("images"));
     private final ImageLibrary imageLibrary = new ImageLibrary(Paths.get("images"), imageSource);
@@ -86,6 +89,14 @@ public class RemoteServer {
 
     public void setOnFirstAuth(Runnable r) {
         this.onFirstAuth = r;
+    }
+
+    /**
+     * Sets the key registry whose bindings {@code GET /api/v1/reference} reports under each
+     * path's {@code keys}; until set, every entry's {@code keys} is empty.
+     */
+    public void setKeyRegistry(KeyRegistry keys) {
+        this.keys = keys;
     }
 
     public void start() {
@@ -265,6 +276,13 @@ public class RemoteServer {
                 return;
             }
             handleDeleteChapter(ctx, chapter.get()[0], chapter.get()[1]);
+        });
+
+        // The parameter reference (paths, contracts, templates); ?live=true adds live state.
+        app.get("/api/v1/reference", ctx -> {
+            boolean live = "true".equalsIgnoreCase(ctx.queryParam("live"));
+            ParamReference reference = new ParamReference(paramRoot, bindings, keys);
+            ctx.json(reference.build(live).toString());
         });
 
         app.get("/api/v1/params", ctx ->

@@ -29,6 +29,7 @@ public class SineGridWarp extends ParamNode implements TabGenerator {
 
   public SineGridWarp() {
     super("Sine Grid Warp");
+    withDescription("Offsets X by a sine of Y and Y by a sine of X, giving diagonal waves or moiré grids.");
     initChildren(freqX, freqY, amplitude, phaseX, phaseY);
     withResetAction();
 

@@ -29,6 +29,7 @@ public class Basketweave extends ParamNode implements TabGenerator {
 
   public Basketweave() {
     super("Basketweave");
+    withDescription("Displaces alternating squares of a checkerboard across or along their length, so the image looks woven.");
     initChildren(strandSize, amplitude);
     withResetAction();
 

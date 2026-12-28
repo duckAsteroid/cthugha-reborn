@@ -18,6 +18,7 @@ import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 import java.nio.ShortBuffer;
 import java.util.Random;
 
+/** Moves each pixel round and out from (or into) the nearest of one or more spiral centres; Yin/Yang alternates the twist in bands. */
 @AutoService(TabGenerator.class)
 public class Spiral extends ParamNode implements TabGenerator{
 
@@ -35,6 +36,7 @@ public class Spiral extends ParamNode implements TabGenerator{
 
   public Spiral() {
     super("Spirals");
+    withDescription("Moves each pixel round and out from (or into) the nearest of one or more spiral centres; Yin/Yang alternates the twist in bands.");
     initChildren(nr_spirals, delta_r, delta_a, yinyang, yywidth);
     withResetAction();
 

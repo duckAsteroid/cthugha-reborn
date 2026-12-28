@@ -31,6 +31,7 @@ public class WaveInterference extends ParamNode implements TabGenerator {
 
   public WaveInterference() {
     super("Wave Interference");
+    withDescription("Two or three radial wave sources interfere, giving intricate patterns that beat slowly when their frequencies differ.");
     initChildren(numSources, source1, source2, source3, frequency, amplitude);
     withResetAction();
 

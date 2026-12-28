@@ -32,6 +32,7 @@ public class FisheyeLens extends ParamNode implements TabGenerator {
 
   public FisheyeLens() {
     super("Fisheye Lens");
+    withDescription("Barrel or pincushion lens distortion: magnifies the centre and squeezes the edges, or the reverse.");
     initChildren(center, strength);
     withResetAction();
 

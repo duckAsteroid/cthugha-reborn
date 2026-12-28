@@ -8,6 +8,7 @@ import java.nio.ShortBuffer;
 import java.util.Random;
 import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 
+/** Drifts the image in a set direction with random jitter, so it rises and billows like smoke. */
 @AutoService(TabGenerator.class)
 public class Smoke extends ParamNode implements TabGenerator {
 
@@ -22,6 +23,7 @@ public class Smoke extends ParamNode implements TabGenerator {
 
   public Smoke(int speed, int randomness) {
     super("Smoke tab");
+    withDescription("Drifts the image in a set direction with random jitter, so it rises and billows like smoke.");
     this.speed.setValue( speed);
     this.randomness.setValue(randomness);
     initChildren(this.speed, this.randomness, directionVectorX, directionVectorY);

@@ -38,6 +38,7 @@ public class LogPolarZoom extends ParamNode implements TabGenerator {
 
   public LogPolarZoom() {
     super("Log-Polar Zoom");
+    withDescription("An endless Droste-style zoom: the image spirals continuously toward or away from the centre.");
     initChildren(center, zoom, rotation);
     withResetAction();
 

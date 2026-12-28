@@ -36,6 +36,7 @@ public class EinsteinRingLensing extends ParamNode implements TabGenerator {
 
   public EinsteinRingLensing() {
     super("Einstein Ring");
+    withDescription("Bends the image like a gravitational lens around a point mass, drawing the background into an Einstein ring.");
     initChildren(center, ringRadius, softening);
     withResetAction();
 

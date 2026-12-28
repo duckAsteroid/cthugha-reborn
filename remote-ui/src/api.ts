@@ -1,5 +1,5 @@
 import { getToken } from './token';
-import type { LeafNode, ActionNode, ParamNode, ServerInfo, StringPatchResult, VideoEntry, ImageEntry } from './types';
+import type { LeafNode, ActionNode, ParamNode, ParamReference, ServerInfo, StringPatchResult, VideoEntry, ImageEntry } from './types';
 
 const BASE_URL = window.location.origin;
 
@@ -36,6 +36,11 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 
 export async function getParams(): Promise<ParamNode> {
   return apiFetch<ParamNode>('/api/v1/params');
+}
+
+/** The parameter reference: every path's contract plus templates; `live` adds current values. */
+export async function getReference(live = false): Promise<ParamReference> {
+  return apiFetch<ParamReference>(`/api/v1/reference${live ? '?live=true' : ''}`);
 }
 
 export async function getParam(path: string): Promise<ParamNode> {

@@ -11,6 +11,7 @@ import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
 import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 import io.github.duckasteroid.cthugha.params.values.LongParameter;
 
+/** Swirls the image around a centre point at randomly varying speed, like a storm. */
 @AutoService(TabGenerator.class)
 public class Hurricane extends ParamNode implements TabGenerator {
 
@@ -23,6 +24,7 @@ public class Hurricane extends ParamNode implements TabGenerator {
 
   public Hurricane() {
     super("Hurricane");
+    withDescription("Swirls the image around a centre point at randomly varying speed, like a storm.");
     initChildren(Randomness, speed, slowY, slowX, reverse, center);
     withResetAction();
 

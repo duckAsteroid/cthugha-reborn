@@ -143,9 +143,10 @@ myParam
 sensitiveAction.withNoRemote();
 ```
 
-A node can also carry an optional, purely descriptive `description` string via `withDescription(...)`,
-included in the JSON payload when non-blank. It's for humans, not code — nothing parses or relies on
-it. Because `withDescription`/`withUiHint`/etc. return `ParamNode` (not the concrete subtype), chain
+A node can also carry a `description` string via `withDescription(...)`, included in the JSON payload
+when non-blank. It's for people and agents reading the tree, not code — nothing parses it — but every
+remote-visible value and action must have one: `ParamReferenceTest` builds the full tree plus every
+template option and fails on any that is blank (see [Parameter reference](#parameter-reference)). Because `withDescription`/`withUiHint`/etc. return `ParamNode` (not the concrete subtype), chain
 them as separate statements rather than on a typed field declaration:
 
 ```java
@@ -161,6 +162,53 @@ The remote UI renders it as a tap-to-expand info toggle next to the control (`In
 `remote-ui/src/components`) rather than a hover tooltip, since the primary client is a phone.
 
 See `REMOTE_CONTROL.md` for the full remote API design.
+
+## Parameter reference
+
+`ParamReference` (`reference/`) turns the live tree into documentation: a JSON object served by
+`GET /api/v1/reference`, written by `--dump-params --dump-format=reference`, and shown on the
+Library Manager's Reference page. It has two parts.
+
+**`entries`** — one per remote-visible node, in tree order, keyed by its full `path` (root excluded:
+the same path bindings, `[keys]` and the REST API use). Each carries the node's contract, omitting
+fields that don't apply:
+
+| Field | Meaning |
+|---|---|
+| `path`, `type` | full path and `NodeType` (`DOUBLE`, `ENUM`, `ACTION`, `CONTAINER`, …) |
+| `min`, `max`, `default` | range and `AbstractValue.getDefaultValue()`, as numbers (booleans are 0/1) |
+| `scale` | the `SCALE` hint, `log` or `geometric`, when the range isn't linear |
+| `options` | enum labels; an enum is set by option **index** (`ParamValues.applyText` parses a number) |
+| `animatable` | whether a continuous binding may drive it (`isAnimatable()`) |
+| `persisted` | whether screen configs capture it (false when it or an ancestor is `withNoPersist()`) |
+| `keys` | `[keys]` combinations bound to this path, e.g. `["CONTROL+PRINT_SCREEN"]` |
+| `description` | the node's `withDescription` text |
+
+```json
+{ "path": "Wave/Oscilloscope 1/Transform/Zoom", "type": "DOUBLE", "min": 0.25, "max": 4.0,
+  "default": 1.0, "scale": "geometric", "animatable": true, "persisted": true, "keys": [],
+  "description": "…" }
+```
+
+Asked for `live` (`?live=true`, `--dump-live`), value and action entries also carry `value`,
+`controlled`, `animation` and `triggers`, in the same shapes as `GET /api/v1/params`.
+
+**`templates`** — one per kind of subtree created at runtime: `wave` (`WaveSystem`), `animation`
+(every transform's `AnimationList`) and `generator` (every `GeneratorRegistry`: the main table and
+the pulse layer). Each gives the kind's `description`, the live `parents` its instances sit under,
+how instances are named (`naming`), how to create one and remove one as API steps (`create`,
+`remove`: `set` a path to a value, `run` an action; `{parent}`, `{instance}` and `{option index}` are
+placeholders), and its `options`. Each option has its `index`, enum `name`, `label`, the
+`instanceName` its node gets, a `description`, and its `entries` with paths relative to the instance.
+For example, to add a Spectrum wave: set `Wave/New Type` to `2`, then run `Wave/New Wave`; the new
+`Wave/Spectrum 1` then has the entries the `SPECTRUM` option lists. Option entries are read from
+detached instances built the way the app builds them (`WaveType.newInstance`,
+`AnimationType.newInstance`, the generators `GeneratorRegistry.getSources()` holds), so building the
+reference never changes the live tree. Option descriptions come from `WaveType.description()` and
+`AnimationType.description()` (set on every instance's node) and each generator's own
+`withDescription`.
+
+---
 
 A third, independent gate — `isPersistExcluded()` / `withNoPersist()` — controls whether a node is
 included when the whole tree is captured as a named "screen config" snapshot. It's deliberately

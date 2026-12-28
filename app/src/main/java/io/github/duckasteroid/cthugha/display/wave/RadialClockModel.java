@@ -14,6 +14,7 @@ import org.joml.Vector4f;
 
 import java.util.Arrays;
 
+/** One radial clock instance: a capsule per FFT bin around a circle (the app's {@code RadialClockAnalyser}). */
 public class RadialClockModel extends ParamNode {
     public BooleanParameter enabled = new BooleanParameter("enabled", true);
     public RenderModeParameter mode = new RenderModeParameter("mode", RenderMode.BUFFER);

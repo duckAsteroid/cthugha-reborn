@@ -30,6 +30,7 @@ public class MoireGrid extends ParamNode implements TabGenerator {
 
   public MoireGrid() {
     super("Moire Grid");
+    withDescription("Overlays two rotated line gratings so their beating moiré pattern ripples the image.");
     initChildren(frequency1, angle1, frequency2, angle2, amplitude);
     withResetAction();
 

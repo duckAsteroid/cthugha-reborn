@@ -138,6 +138,7 @@ public class FlashPhase implements RenderPhase {
         AbstractAction flashWhite = new AbstractAction("Flash White",
                 ctx -> renderActions.enqueue("flashWhite", rc -> flash(flashWhiteTex)));
         flashWhite.withUiHint(UiHint.ICON, "sun");
+        flashWhite.withDescription("Flashes the screen white once, drawn by the flash Mode.");
         imagesGroup.addChild(flashWhite);
 
         mode.withDescription("How a flash is drawn: baked into the indexed render buffer (blur and "

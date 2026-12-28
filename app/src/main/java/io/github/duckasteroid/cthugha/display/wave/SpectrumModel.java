@@ -13,6 +13,7 @@ import org.joml.Vector4f;
 
 import java.util.Arrays;
 
+/** One spectrum instance: a row of frequency bars (render-core {@code SpectrumAnalyser}). */
 public class SpectrumModel extends ParamNode {
 
     /**

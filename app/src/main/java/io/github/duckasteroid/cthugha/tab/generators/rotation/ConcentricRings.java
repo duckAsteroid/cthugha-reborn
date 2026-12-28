@@ -34,6 +34,7 @@ public class ConcentricRings extends ParamNode implements TabGenerator {
 
   public ConcentricRings() {
     super("Concentric Rings");
+    withDescription("Rotates concentric rings by different amounts, optionally in alternating directions like meshing gears.");
     initChildren(center, ringWidth, deltaAngle, alternate);
     withResetAction();
 

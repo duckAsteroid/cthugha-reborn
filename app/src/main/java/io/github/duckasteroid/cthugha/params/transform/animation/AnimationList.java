@@ -50,6 +50,7 @@ public class AnimationList extends ParamNode implements DynamicChildList {
         newType.withNoPersist();
         AbstractAction add = new AbstractAction("Add animation", ctx -> add(newType.getEnumeration()));
         add.withUiHint(UiHint.ICON, "circle-plus");
+        add.withDescription("Adds the selected Animation to this transform's stack.");
         initChildren(newType, add);
     }
 
@@ -67,6 +68,7 @@ public class AnimationList extends ParamNode implements DynamicChildList {
         AnimationPackage pkg = type.newInstance(name);
         AbstractAction delete = new AbstractAction("Delete", ctx -> remove(pkg));
         delete.withUiHint(UiHint.ICON, "trash-2");
+        delete.withDescription("Removes this animation from the stack.");
         pkg.addChild(delete);
         packages.add(pkg);
         // The remote UI's add-list renders item containers above the picker wherever they sit.

@@ -29,6 +29,7 @@ public class Ripple extends ParamNode implements TabGenerator {
 
   public Ripple() {
     super("Ripple");
+    withDescription("Concentric sine ripples spread from a single source point, like a stone dropped in water.");
     initChildren(source, frequency, amplitude, phase);
     withResetAction();
 

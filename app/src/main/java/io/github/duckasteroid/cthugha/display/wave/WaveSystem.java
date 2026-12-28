@@ -41,32 +41,50 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class WaveSystem extends ParamNode implements DynamicChildList {
 
-    /** The four wave visualisation types that can be added; {@link #label} is also the auto-naming prefix. */
+    /** The five wave visualisation types that can be added; {@link #label} is also the auto-naming prefix. */
     public enum WaveType {
-        OSCILLOSCOPE(OscilloscopeModel.DEFAULT_NAME),
-        RADIAL_WAVE(RadialWaveModel.DEFAULT_NAME),
-        SPECTRUM(SpectrumModel.DEFAULT_NAME),
-        RADIAL_SPECTRUM(RadialSpectrumModel.DEFAULT_NAME),
-        RADIAL_CLOCK(RadialClockModel.DEFAULT_NAME);
+        OSCILLOSCOPE(OscilloscopeModel.DEFAULT_NAME,
+                "The audio waveform drawn as a line across the screen, like an oscilloscope trace."),
+        RADIAL_WAVE(RadialWaveModel.DEFAULT_NAME,
+                "The audio waveform bent around a circle, pulsing in and out with the sound."),
+        SPECTRUM(SpectrumModel.DEFAULT_NAME,
+                "A row of frequency bars, bass to treble, that grow with the level in each band."),
+        RADIAL_SPECTRUM(RadialSpectrumModel.DEFAULT_NAME,
+                "Frequency bars arranged around a circle as a filled shape, growing outward with each band's level."),
+        RADIAL_CLOCK(RadialClockModel.DEFAULT_NAME,
+                "A clock face of capsules, one per FFT bin over a chosen bin range, each growing with its bin's level.");
 
         private final String label;
+        private final String description;
 
-        WaveType(String label) {
+        WaveType(String label, String description) {
             this.label = label;
+            this.description = description;
+        }
+
+        /** One sentence saying what this type of wave draws; set on every instance's node. */
+        public String description() {
+            return description;
         }
 
         public String label() {
             return label;
         }
 
-        private ParamNode newInstance(String name) {
-            return switch (this) {
+        /**
+         * A new, detached instance of this type named {@code name}, described by
+         * {@link #description()}. Building one has no effect outside the returned node.
+         */
+        public ParamNode newInstance(String name) {
+            ParamNode model = switch (this) {
                 case OSCILLOSCOPE -> new OscilloscopeModel(name);
                 case RADIAL_WAVE -> new RadialWaveModel(name);
                 case SPECTRUM -> new SpectrumModel(name);
                 case RADIAL_SPECTRUM -> new RadialSpectrumModel(name);
                 case RADIAL_CLOCK -> new RadialClockModel(name);
             };
+            model.withDescription(description);
+            return model;
         }
 
         private static WaveType of(ParamNode model) {
@@ -109,6 +127,7 @@ public class WaveSystem extends ParamNode implements DynamicChildList {
 
         addWaveAction = new AbstractAction("New Wave", ctx -> addWave(newType.getEnumeration()));
         addWaveAction.withUiHint(UiHint.ICON, "circle-plus");
+        addWaveAction.withDescription("Adds a wave of the selected New Type on top of the existing ones.");
 
         addChild(newType);
         addChild(addWaveAction);
@@ -145,6 +164,7 @@ public class WaveSystem extends ParamNode implements DynamicChildList {
     private AbstractAction deleteAction(ParamNode model) {
         AbstractAction delete = new AbstractAction("Delete", ctx -> removeWave(model));
         delete.withUiHint(UiHint.ICON, "trash-2");
+        delete.withDescription("Removes this wave.");
         return delete;
     }
 

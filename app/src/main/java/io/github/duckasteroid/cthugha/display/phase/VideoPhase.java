@@ -484,6 +484,19 @@ public class VideoPhase implements RenderPhase {
         chapter.withUiHint(UiHint.HIDDEN, "true");
         chapter.withNoAnimate();
         position.withUiHint(UiHint.HIDDEN, "true");
+        enabled.withDescription("Plays the video; off hides it and stops decoding.");
+        alpha.withDescription("Opacity of the video, 0 (invisible) to 1 (fully opaque).");
+        blendMode.withDescription("How the video combines with what is under it: Normal, Add, "
+                + "Multiply, Screen, Darken or Lighten.");
+        colorMode.withDescription("Shows the video in colour, grayscale or pure black and white.");
+        invert.withDescription("Inverts the video's colours.");
+        vignetteRadius.withDescription("Distance from the centre where the vignette's darkening begins.");
+        vignetteDarkness.withDescription("How dark the vignette makes the edges; 0 switches it off.");
+        speed.withDescription("Playback rate: 1 is normal speed, 0 holds the current frame, above 1 fast-forwards.");
+        paused.withDescription("Pauses playback without changing Speed; resuming carries on at Speed.");
+        loop.withDescription("Starts the video (or chapter) again when it reaches the end.");
+        chapter.withDescription("Chapter to play, as an index into the video's chapters; -1 plays the whole file.");
+        position.withDescription("Current playback position in seconds (read-only; published by the decoder).");
         mode.withDescription("How the video is drawn: as an overlay on top of the visualisation, "
                 + "stamped into the indexed render buffer on every step (so translate and blur "
                 + "carry it like the rest of the flame), or both. Blend Mode, Alpha, Color Mode, "

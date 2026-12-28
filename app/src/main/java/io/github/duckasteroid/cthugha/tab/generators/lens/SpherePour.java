@@ -25,6 +25,7 @@ public class SpherePour extends ParamNode implements TabGenerator {
 
   public SpherePour() {
     super("Sphere Pour");
+    withDescription("Content pours outward off the top of a sphere: fastest at the centre, slowing to a stop at the rim.");
     initChildren(center, maxSpeed, sphereRadius);
     withResetAction();
 

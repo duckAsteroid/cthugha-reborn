@@ -12,6 +12,7 @@ import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 
 import java.util.Arrays;
 
+/** One oscilloscope wave instance: the audio waveform drawn as a line (render-core {@code AudioWave}). */
 public class OscilloscopeModel extends ParamNode {
 
     /**
@@ -51,6 +52,7 @@ public class OscilloscopeModel extends ParamNode {
         withUiHint(UiHint.ICON, "activity");
         withResetAction();
 
+        enabled.withDescription("Draws the audio waveform as a line trace.");
         mode.withDescription("How this wave is rendered: baked into the indexed render buffer (default -- " +
                 "subject to blur/translate like the rest of the visualisation), a crisp screen-space overlay " +
                 "immune to those effects, or both at once.");

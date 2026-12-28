@@ -3,14 +3,16 @@ import { initToken } from './token';
 import { getParams } from './api';
 import { VideosSection } from './library/VideosSection';
 import { ImagesSection } from './library/ImagesSection';
+import { ReferenceSection } from './library/ReferenceSection';
 import { PaletteGradientEditor } from './library/PaletteGradientEditor';
 
-type Section = 'videos' | 'images' | 'palettes';
+type Section = 'videos' | 'images' | 'palettes' | 'reference';
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'videos', label: 'Videos' },
   { id: 'images', label: 'Images' },
   { id: 'palettes', label: 'Palettes' },
+  { id: 'reference', label: 'Reference' },
 ];
 
 export default function LibraryApp() {
@@ -80,6 +82,7 @@ export default function LibraryApp() {
         {section === 'videos' && <VideosSection />}
         {section === 'images' && <ImagesSection />}
         {section === 'palettes' && <PaletteGradientEditor />}
+        {section === 'reference' && <ReferenceSection />}
       </main>
     </div>
   );

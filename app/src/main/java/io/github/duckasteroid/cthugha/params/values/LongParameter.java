@@ -72,6 +72,11 @@ public class LongParameter extends AbstractValue {
   }
 
   @Override
+  public Number getDefaultValue() {
+    return defaultValue;
+  }
+
+  @Override
   public void reset() {
     setValue(defaultValue);
   }

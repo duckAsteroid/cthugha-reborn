@@ -6,10 +6,12 @@ import com.asteroid.duck.opengl.util.keys.KeyCombination;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-class KeyFormatUtil {
+public final class KeyFormatUtil {
+
+    private KeyFormatUtil() {}
 
     /** Formats a KeyCombination as "SHIFT+K", "CTRL+SHIFT+PRINT_SCREEN", etc. */
-    static String format(KeyCombination combo) {
+    public static String format(KeyCombination combo) {
         String mods = combo.modifiers().stream()
                 .map(Key::name)
                 .sorted()

@@ -311,6 +311,45 @@ class RemoteServerTest {
         assertEquals(401, resp.statusCode());
     }
 
+    // --- Parameter reference ---
+
+    @Test
+    void referenceRequiresAuth() throws Exception {
+        HttpResponse<String> resp = http.send(
+                HttpRequest.newBuilder(URI.create(base + "/api/v1/reference")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, resp.statusCode());
+    }
+
+    @Test
+    void referenceListsEntriesByPathWithoutLiveStateByDefault() throws Exception {
+        HttpResponse<String> resp = get("/api/v1/reference");
+        assertEquals(200, resp.statusCode());
+        JsonNode doc = mapper.readTree(resp.body());
+        JsonNode amp = null;
+        for (JsonNode e : doc.get("entries")) {
+            if (e.get("path").asText().equals("Amplitude")) amp = e;
+        }
+        assertNotNull(amp, resp.body());
+        assertEquals("DOUBLE", amp.get("type").asText());
+        assertTrue(amp.has("min") && amp.has("max") && amp.has("default"));
+        assertFalse(amp.has("value"));
+        assertTrue(doc.get("templates").isArray());
+    }
+
+    @Test
+    void referenceLiveAddsCurrentValue() throws Exception {
+        amplitude.setValue(0.3);
+        JsonNode doc = mapper.readTree(get("/api/v1/reference?live=true").body());
+        JsonNode amp = null;
+        for (JsonNode e : doc.get("entries")) {
+            if (e.get("path").asText().equals("Amplitude")) amp = e;
+        }
+        assertNotNull(amp);
+        assertEquals(0.3, amp.get("value").asDouble(), 1e-9);
+        assertTrue(amp.has("controlled"));
+    }
+
     // --- Tree reads ---
 
     @Test

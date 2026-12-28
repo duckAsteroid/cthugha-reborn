@@ -52,4 +52,18 @@ class DumpConfigTest {
         DumpConfig cfg = DumpConfig.parse(new String[]{"--dump-params", "--dump-format=xml"});
         assertInstanceOf(JsonDumpFormat.class, cfg.format);
     }
+
+    @Test
+    void dumpFormatReferenceSelectsReferenceFormat() {
+        DumpConfig cfg = DumpConfig.parse(new String[]{"--dump-params", "--dump-format=reference"});
+        ReferenceDumpFormat format = assertInstanceOf(ReferenceDumpFormat.class, cfg.format);
+        assertFalse(format.isLive());
+    }
+
+    @Test
+    void dumpLiveAddsLiveStateToTheReferenceInAnyOrder() {
+        DumpConfig cfg = DumpConfig.parse(new String[]{"--dump-live", "--dump-params", "--dump-format=reference"});
+        ReferenceDumpFormat format = assertInstanceOf(ReferenceDumpFormat.class, cfg.format);
+        assertTrue(format.isLive());
+    }
 }

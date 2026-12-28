@@ -360,7 +360,8 @@ public abstract class ParamNode implements Node {
    * Returns {@code this} for fluent construction.
    */
   public ParamNode withResetAction() {
-    addChild(new AbstractAction("Reset", ctx -> this.resetToDefaults()));
+    addChild(new AbstractAction("Reset", ctx -> this.resetToDefaults())
+        .withDescription("Restores every setting in this group to its default value."));
     return this;
   }
 

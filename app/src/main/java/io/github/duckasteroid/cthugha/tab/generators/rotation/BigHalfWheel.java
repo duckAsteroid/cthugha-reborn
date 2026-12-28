@@ -11,12 +11,14 @@ import java.util.Random;
 import io.github.duckasteroid.cthugha.params.transform.XYParam;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 
+/** Sweeps the image round a large wheel centred on a pivot point, turning faster the further a pixel is from the pivot. */
 @AutoService(TabGenerator.class)
 public class BigHalfWheel extends ParamNode implements TabGenerator {
   public XYParam center = new XYParam("Wheel centre location", 0, 1, 0.4, 0.0).withPadControl();
 
   public BigHalfWheel() {
     super("Big half wheel");
+    withDescription("Sweeps the image round a large wheel centred on a pivot point, turning faster the further a pixel is from the pivot.");
     initChildren(center);
     withResetAction();
 

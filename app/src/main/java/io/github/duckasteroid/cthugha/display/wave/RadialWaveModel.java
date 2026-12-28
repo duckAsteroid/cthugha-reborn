@@ -12,6 +12,7 @@ import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 
 import java.util.Arrays;
 
+/** One radial wave instance: the audio waveform bent around a circle (render-core {@code RadialWave}). */
 public class RadialWaveModel extends ParamNode {
 
     /**
@@ -53,6 +54,7 @@ public class RadialWaveModel extends ParamNode {
         withUiHint(UiHint.ICON, "radio");
         withResetAction();
 
+        enabled.withDescription("Draws the audio waveform as a closed loop around a circle.");
         mode.withDescription("How this wave is rendered: baked into the indexed render buffer (default -- " +
                 "subject to blur/translate like the rest of the visualisation), a crisp screen-space overlay " +
                 "immune to those effects, or both at once.");

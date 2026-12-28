@@ -34,6 +34,7 @@ public class AnamorphicCylinder extends ParamNode implements TabGenerator {
 
   public AnamorphicCylinder() {
     super("Anamorphic Cylinder");
+    withDescription("Remaps the screen as if reflected in a cylindrical mirror: angle around the centre becomes horizontal position and distance becomes height.");
     initChildren(center, ringScale, spin, twist);
     withResetAction();
 

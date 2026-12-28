@@ -27,6 +27,7 @@ public class Shatter extends ParamNode implements TabGenerator {
 
   public Shatter() {
     super("Shatter");
+    withDescription("Breaks the screen into random Voronoi cells that each collapse toward their own seed point, like shattered glass.");
     initChildren(cells, zoomStrength);
     withResetAction();
 

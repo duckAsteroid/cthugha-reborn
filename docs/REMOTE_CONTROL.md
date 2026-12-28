@@ -206,6 +206,11 @@ Invokes an `Action` node (`Action.execute(actionContext)`). Returns `{}` on succ
 #### `POST /api/v1/params/{path}/randomise`
 Calls `node.randomise(rng)` on the specified node (a fresh `java.util.Random` per call). Works on containers (randomises all descendants) or individual leaves. Returns the updated node JSON for a leaf, `{}` for a container.
 
+### Parameter Reference
+
+#### `GET /api/v1/reference`
+Returns `ParamReference`'s documentation of the tree: `entries` (one per remote-visible node, keyed by full path, with type, range, default, scale, enum options, animatable, persisted, key bindings and description) and `templates` (how to create waves, animation packages and tab generators, with every option's description and entries). `?live=true` adds each value's `value`, `controlled`, `animation` and `triggers`, shaped as in `GET /api/v1/params`. Key bindings come from the key registry `CthughaWindow` hands over with `RemoteServer.setKeyRegistry` once `[keys]` is registered; until then `keys` is empty. See `PARAMS.md` for the format.
+
 ### Palette Preview Images
 
 #### `GET /api/v1/maps/preview/{name}`
@@ -261,6 +266,7 @@ Every subsequent API call (`api.ts`) attaches `Authorization: Bearer <token>` wh
 - **`ActionButton.tsx`** — button that calls `POST .../execute`, with a busy spinner while in flight.
 - **`InfoButton.tsx`** — shared tap-to-expand toggle used by all three leaf components above to reveal a node's `description`.
 - Nodes hinted `hidden: "true"` are filtered out of rendering entirely; `NodeIcon.tsx` maps an `icon` hint string to a `lucide-react` component.
+- **`library/ReferenceSection.tsx`** — the desktop Library Manager's Reference page: renders `GET /api/v1/reference` as a table of every path (searchable by path, description and key) with a Live values toggle (`?live=true`), followed by the templates with their create/remove steps and each option's entries.
 
 ### Disconnect / Token Rotation Handling
 

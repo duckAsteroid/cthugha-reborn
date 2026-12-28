@@ -115,7 +115,8 @@ public class ActionTreeBuilder {
         tabGroup.addChild(cthugha.translateSource);
 
         cthugha.translateSource.addChild(action("Randomise", "shuffle", ctx ->
-                cthugha.translateSource.requestRandomise()));
+                cthugha.translateSource.requestRandomise())
+                .withDescription("Randomises the current generator's parameters and regenerates the table."));
         cthugha.translateSource.addChild(cthugha.tableMorph);
         cthugha.translateSource.addChild(cthugha.pulse);
         AbstractAction randomSource = action("Random Source", "dice-5", ctx ->
@@ -126,10 +127,12 @@ public class ActionTreeBuilder {
         AbstractAction nextGen = action("Next", "skip-forward", ctx ->
                 cthugha.translateSource.stepSelection(+1));
         nextGen.withUiHint(UiHint.HIDDEN, "true");
+        nextGen.withDescription("Selects the next tab generator in the Generator list.");
         cthugha.translateSource.addChild(nextGen);
         AbstractAction prevGen = action("Previous", "skip-back", ctx ->
                 cthugha.translateSource.stepSelection(-1));
         prevGen.withUiHint(UiHint.HIDDEN, "true");
+        prevGen.withDescription("Selects the previous tab generator in the Generator list.");
         cthugha.translateSource.addChild(prevGen);
 
         // ---- Render tab: palette and blur ----
@@ -202,6 +205,9 @@ public class ActionTreeBuilder {
             renderActions.enqueue("stopRecording", rc -> callbacks.stopRecording());
             cthugha.notify("recording stopped");
         });
+        screenshotAction.withDescription("Saves the next displayed frame as a PNG screenshot.");
+        startRecordingAction.withDescription("Records the next 5 seconds of the display to a video file.");
+        stopRecordingAction.withDescription("Stops a recording in progress.");
         // Local keyboard shortcuts (PRINT_SCREEN etc.) resolve these by tree path regardless of
         // remote visibility, so disabling the toolbar only hides them from the remote UI.
         if (!screenCaptureToolbarEnabled) {

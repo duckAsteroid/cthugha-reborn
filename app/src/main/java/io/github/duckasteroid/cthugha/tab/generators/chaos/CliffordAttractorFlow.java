@@ -36,6 +36,7 @@ public class CliffordAttractorFlow extends ParamNode implements TabGenerator {
 
   public CliffordAttractorFlow() {
     super("Clifford Attractor Flow");
+    withDescription("Flows the image along the displacement of the Clifford strange attractor, giving swirling, chaotic streams.");
     initChildren(center, zoom, a, b, c, d, iterations, amplitude);
     withResetAction();
 

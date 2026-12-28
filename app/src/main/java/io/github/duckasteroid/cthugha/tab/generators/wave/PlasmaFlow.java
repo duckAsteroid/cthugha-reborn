@@ -29,6 +29,7 @@ public class PlasmaFlow extends ParamNode implements TabGenerator {
 
   public PlasmaFlow() {
     super("Plasma Flow");
+    withDescription("Summed sine waves with no centre give a slow, lava-lamp flow across the whole screen.");
     initChildren(freqA, freqB, amplitude);
     withResetAction();
 

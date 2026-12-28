@@ -13,6 +13,7 @@ import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 import org.joml.Vector4f;
 
 
+/** One radial spectrum instance: frequency bars around a circle (render-core {@code RadialSpectrumAnalyser}). */
 public class RadialSpectrumModel extends ParamNode {
     public BooleanParameter enabled = new BooleanParameter("enabled", true);
     public RenderModeParameter mode = new RenderModeParameter("mode", RenderMode.BUFFER);

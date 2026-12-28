@@ -113,3 +113,52 @@ export interface ImageEntry {
   license: string | null;
   tags: string[];
 }
+
+/** One node in the parameter reference (`GET /api/v1/reference`). */
+export interface ReferenceEntry {
+  path: string;
+  type: string;
+  min?: number;
+  max?: number;
+  default?: number;
+  scale?: string;
+  options?: string[];
+  animatable?: boolean;
+  persisted?: boolean;
+  keys?: string[];
+  description?: string;
+  // Live state, only with ?live=true
+  value?: number | string;
+  controlled?: boolean;
+}
+
+export interface ReferenceStep {
+  op: 'set' | 'run';
+  path: string;
+  value?: string;
+}
+
+export interface ReferenceOption {
+  index: number;
+  name: string;
+  label: string;
+  instanceName: string;
+  description?: string;
+  entries: ReferenceEntry[];
+}
+
+export interface ReferenceTemplate {
+  kind: string;
+  title: string;
+  description?: string;
+  parents: string[];
+  naming: string;
+  create: ReferenceStep[];
+  remove: ReferenceStep[] | string;
+  options: ReferenceOption[];
+}
+
+export interface ParamReference {
+  entries: ReferenceEntry[];
+  templates: ReferenceTemplate[];
+}

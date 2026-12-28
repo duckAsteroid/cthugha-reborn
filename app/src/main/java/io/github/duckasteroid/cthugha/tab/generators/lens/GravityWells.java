@@ -32,6 +32,7 @@ public class GravityWells extends ParamNode implements TabGenerator {
 
   public GravityWells() {
     super("Gravity Wells");
+    withDescription("Several point masses pull the image toward them with a smooth 1/r² force, so colour pools organically around each well.");
     initChildren(numWells, well1, well2, well3, strength, softening);
     withResetAction();
 

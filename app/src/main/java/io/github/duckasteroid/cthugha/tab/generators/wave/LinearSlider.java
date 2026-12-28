@@ -9,6 +9,7 @@ import java.util.Random;
 import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 
+/** Slides rows (or columns) sideways, faster the further they are from a focus line. */
 @AutoService(TabGenerator.class)
 public class LinearSlider extends ParamNode implements TabGenerator {
   public DoubleParameter focalPoint = new DoubleParameter("Relative focus", 0, 1, 0.3);
@@ -18,6 +19,7 @@ public class LinearSlider extends ParamNode implements TabGenerator {
   public BooleanParameter horizontal = new BooleanParameter("Horizontal", true);
 
   public LinearSlider() {
+    withDescription("Slides rows (or columns) sideways, faster the further they are from a focus line.");
     initChildren(focalPoint, speed, horizontal);
     withResetAction();
 

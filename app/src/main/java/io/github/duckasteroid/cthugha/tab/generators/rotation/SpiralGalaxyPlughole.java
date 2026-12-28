@@ -18,6 +18,7 @@ import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 
+/** Spirals the image into or out of a centre point at set angular and radial speeds, optionally in several galaxy arms or draining like a plughole. */
 @AutoService(TabGenerator.class)
 public class SpiralGalaxyPlughole extends ParamNode implements TabGenerator {
 
@@ -50,6 +51,7 @@ public class SpiralGalaxyPlughole extends ParamNode implements TabGenerator {
 
   public SpiralGalaxyPlughole() {
     super("Spiral Galaxy Plughole");
+    withDescription("Spirals the image into or out of a centre point at set angular and radial speeds, optionally in several galaxy arms or draining like a plughole.");
     initChildren(angularSpeed, radialSpeed, plughole, arms, center);
     withResetAction();
 

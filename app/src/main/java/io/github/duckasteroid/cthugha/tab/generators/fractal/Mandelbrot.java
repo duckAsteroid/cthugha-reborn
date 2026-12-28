@@ -44,6 +44,7 @@ public class Mandelbrot extends ParamNode implements TabGenerator {
 
   public Mandelbrot() {
     super("Mandelbrot");
+    withDescription("Warps the image by how quickly each point escapes the Mandelbrot set, so fractal filaments drag colour along the set's edge.");
     initChildren(center, zoom, maxIterations, spin, displacement, juliaMode, juliaC);
     withResetAction();
 

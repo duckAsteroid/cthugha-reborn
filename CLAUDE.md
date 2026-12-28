@@ -33,7 +33,7 @@ The packaged distribution (`installDist`, `distZip`, `distTar`) bundles a trimme
 ./gradlew :app:dependencyUpdates -Drevision=release
 ```
 
-Command-line flags (`Main`, `RemoteConfig`, `DumpConfig`): `--stdin` / `--key-input=<path>` inject key presses from stdin or a named pipe, `--remote-token=` fixes the remote bearer token (`./gradlew run` uses `THIS_IS_A_TEST`), `--remote-port=`, `--remote-interface=`, `--remote-qr-timeout=`, `--no-remote`, and `--dump-params[=<file>]` / `--dump-format=` write the parameter tree out. The start script also takes `--audio-source=<pactl-source>` (default: monitor of the current default sink).
+Command-line flags (`Main`, `RemoteConfig`, `DumpConfig`): `--stdin` / `--key-input=<path>` inject key presses from stdin or a named pipe, `--remote-token=` fixes the remote bearer token (`./gradlew run` uses `THIS_IS_A_TEST`), `--remote-port=`, `--remote-interface=`, `--remote-qr-timeout=`, `--no-remote`, and `--dump-params[=<file>]` / `--dump-format=` (`json`, `text`, or `reference` for the `ParamReference` documentation, plus `--dump-live` for live values) write the parameter tree out once `[keys]` is registered, then exit. The start script also takes `--audio-source=<pactl-source>` (default: monitor of the current default sink).
 
 The `app/src/dist/` directory is the runtime working directory and contains:
 - `cthugha.ini` — configuration file (parsed by ini4j), including `[keys]` key bindings (`KeyBindingConfig`)
@@ -161,7 +161,8 @@ The `screenconfig/` package implements named, resolution-independent snapshots o
 ### Other Packages
 
 - `img/`, `quote/`, `video/` — the image, quote and video libraries behind the "Images", "Quotes" and "Videos" tabs.
-- `dump/` — `--dump-params` output of the parameter tree as text or JSON.
+- `dump/` — `--dump-params` output of the parameter tree as text, JSON or the parameter reference.
+- `reference/` — `ParamReference`, documentation of the tree (every path's type, range, default, options, key bindings and description, plus templates for creating waves, animation packages and tab generators), served by `GET /api/v1/reference`, written by `--dump-format=reference` and shown on the Library Manager's Reference page (see `docs/PARAMS.md`). `ParamReferenceTest` fails on any remote-visible value, action or template option without a description.
 - `config/` — `Config`, which loads `cthugha.ini` and the auto-persisted `state.ini`.
 - `GameModeIntegration` — best-effort request for a CPU priority boost from Linux's GameMode daemon over D-Bus; a no-op when it's unavailable.
 

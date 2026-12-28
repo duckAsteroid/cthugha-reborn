@@ -26,6 +26,7 @@ public abstract class AnimationPackage extends ParamNode {
     protected AnimationPackage(String name, AnimationType type) {
         super(name);
         this.type = type;
+        withDescription(type.description());
         intensity.withDescription("How strongly this animation applies: 0 switches it off, 1 is full.");
     }
 

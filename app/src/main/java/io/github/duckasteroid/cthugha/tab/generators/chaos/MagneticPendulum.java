@@ -38,6 +38,7 @@ public class MagneticPendulum extends ParamNode implements TabGenerator {
 
   public MagneticPendulum() {
     super("Magnetic Pendulum");
+    withDescription("Moves each pixel to where a damped pendulum released there comes to rest over three magnets, giving fractal basins with sharp, intricate edges.");
     initChildren(magnet1, magnet2, magnet3, pull, spring, damping, softening, iterations);
     withResetAction();
 

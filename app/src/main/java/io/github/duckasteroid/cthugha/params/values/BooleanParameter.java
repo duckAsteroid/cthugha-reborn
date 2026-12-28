@@ -80,6 +80,11 @@ public class BooleanParameter extends AbstractValue {
   }
 
   @Override
+  public Number getDefaultValue() {
+    return defaultValue ? 1 : 0;
+  }
+
+  @Override
   public void reset() {
     this.value = defaultValue;
     fireChangeListeners();

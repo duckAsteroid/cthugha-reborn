@@ -29,6 +29,7 @@ public class Kaleidoscope extends ParamNode implements TabGenerator {
 
   public Kaleidoscope() {
     super("Kaleidoscope");
+    withDescription("Mirrors one wedge of the image into N symmetric sectors around a centre, like a kaleidoscope.");
     initChildren(center, arms);
     withResetAction();
 

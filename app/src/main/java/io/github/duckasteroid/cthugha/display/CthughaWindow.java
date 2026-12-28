@@ -261,6 +261,22 @@ public class CthughaWindow extends GLWindow {
         // All key bindings are driven from [keys] in cthugha.ini (see KeyBindingConfig).
         // Must run after init() → registerDisplayActions() has populated the param tree.
         new KeyBindingConfig(cthugha, actionContext).register(kr);
+        if (remoteServer != null) {
+            remoteServer.setKeyRegistry(kr);
+        }
+        // Dump here rather than in init(): render-core calls registerKeys() after init(), so only
+        // now does the key registry hold the [keys] bindings the dump reports.
+        if (dumpConfig.enabled) {
+            System.out.println("Dumping param tree to " + dumpConfig.outputFile.toAbsolutePath() + " in format " + dumpConfig.format);
+            try (Writer out = Files.newBufferedWriter(dumpConfig.outputFile)) {
+                dumpConfig.format.dump(cthugha, kr, out);
+                LOG.info("Param tree dumped to {}", dumpConfig.outputFile.toAbsolutePath());
+            } catch (IOException e) {
+                LOG.error("Failed to dump param tree", e);
+            }
+            exit();
+            return;
+        }
         if (stdinInjector != null) {
             stdinInjector.start(kr);
         }
@@ -548,16 +564,6 @@ public class CthughaWindow extends GLWindow {
             Config.state().setConfig("display", "fullscreen", String.valueOf(desired));
         });
 
-        if (dumpConfig.enabled) {
-            System.out.println("Dumping param tree to " + dumpConfig.outputFile.toAbsolutePath() + " in format " + dumpConfig.format);
-            try (Writer out = Files.newBufferedWriter(dumpConfig.outputFile)) {
-                dumpConfig.format.dump(cthugha, getKeyRegistry(), out);
-                LOG.info("Param tree dumped to {}", dumpConfig.outputFile.toAbsolutePath());
-            } catch (IOException e) {
-                LOG.error("Failed to dump param tree", e);
-            }
-            exit();
-        }
     }
 
     @Override

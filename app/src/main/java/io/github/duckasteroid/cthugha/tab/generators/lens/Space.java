@@ -12,6 +12,7 @@ import io.github.duckasteroid.cthugha.params.values.BooleanParameter;
 import io.github.duckasteroid.cthugha.params.values.IntegerParameter;
 import io.github.duckasteroid.cthugha.params.values.LongParameter;
 
+/** Streams the image outward from the centre like stars flying past (inward when reversed), with optional random sparkle near the middle. */
 @AutoService(TabGenerator.class)
 public class Space extends ParamNode implements TabGenerator {
 
@@ -21,6 +22,7 @@ public class Space extends ParamNode implements TabGenerator {
 
   public Space() {
     super("Space");
+    withDescription("Streams the image outward from the centre like stars flying past (inward when reversed), with optional random sparkle near the middle.");
     initChildren(reverse, randomness, speed);
     withResetAction();
 

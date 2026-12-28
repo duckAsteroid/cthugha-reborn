@@ -32,6 +32,7 @@ public class ChladniPlate extends ParamNode implements TabGenerator {
 
   public ChladniPlate() {
     super("Chladni Plate");
+    withDescription("Flows the image along the nodal pattern of a vibrating Chladni plate, giving symmetric, sand-like figures.");
     initChildren(modeM, modeN, amplitude);
     withResetAction();
 

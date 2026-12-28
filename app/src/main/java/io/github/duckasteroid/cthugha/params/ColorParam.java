@@ -27,6 +27,9 @@ public class ColorParam extends ParamNode {
         this.r = new DoubleParameter("R", 0.0, 1.0, r);
         this.g = new DoubleParameter("G", 0.0, 1.0, g);
         this.b = new DoubleParameter("B", 0.0, 1.0, b);
+        this.r.withDescription("Red channel of the colour, 0 (none) to 1 (full).");
+        this.g.withDescription("Green channel of the colour, 0 (none) to 1 (full).");
+        this.b.withDescription("Blue channel of the colour, 0 (none) to 1 (full).");
         initChildren(this.r, this.g, this.b);
     }
 

@@ -33,6 +33,7 @@ public class Twist extends ParamNode implements TabGenerator {
 
   public Twist() {
     super("Twist");
+    withDescription("Stirs the image round the centre, twisting strongly at the middle and barely at the edges.");
     initChildren(center, maxAngle, falloff);
     withResetAction();
 

@@ -53,6 +53,14 @@ public abstract class AbstractValue extends ParamNode {
   /** Restores this parameter to its constructor-time default value. */
   public abstract void reset();
 
+  /**
+   * Returns the constructor-time default value, the one {@link #reset()} restores, in the same
+   * numeric form as {@link #getValue()}.
+   *
+   * @return default value; never {@code null}
+   */
+  public abstract Number getDefaultValue();
+
   @Override
   public void resetToDefaults() {
     reset();

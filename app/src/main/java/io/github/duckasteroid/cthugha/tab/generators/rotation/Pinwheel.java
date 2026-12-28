@@ -38,6 +38,7 @@ public class Pinwheel extends ParamNode implements TabGenerator {
 
   public Pinwheel() {
     super("Pinwheel");
+    withDescription("Divides the screen into N wedges around a centre and rotates and zooms each one independently, like a spinning fan.");
     initChildren(center, sectors, rotationPerSector, zoom, alternate);
     withResetAction();
 
