@@ -115,6 +115,8 @@ class SmokeTest {
             press(stdin, "X", 500);     // flash white
             press(stdin, "PRINT_SCREEN", 500);
 
+            ApiResult mcp = mcpScreenshot(reportDir);
+
             stdin.println("ESCAPE"); // quit
             stdin.flush();
             stdin.close();
@@ -143,6 +145,9 @@ class SmokeTest {
             }
             if (!api.ok()) {
                 failures.add("remote API check failed: " + api.error());
+            }
+            if (!mcp.ok()) {
+                failures.add("MCP screenshot check failed: " + mcp.error());
             }
 
             assertTrue(failures.isEmpty(), "Smoke test failures (see " + reportDir + "):\n - "
@@ -263,6 +268,62 @@ class SmokeTest {
             String body = response.body().trim();
             if (!body.startsWith("{") && !body.startsWith("[")) {
                 return new ApiResult(false, "response body doesn't look like JSON: " + body);
+            }
+            return new ApiResult(true, null);
+        } catch (Exception e) {
+            return new ApiResult(false, e.toString());
+        }
+    }
+
+    /**
+     * Calls the MCP {@code screenshot} tool (the asynchronous GL capture path) and checks it
+     * answers a non-blank JPEG of the requested size with its capture time; saves it to the
+     * report directory as {@code mcp-screenshot.jpg}.
+     */
+    private static ApiResult mcpScreenshot(File reportDir) {
+        try {
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            String body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\","
+                    + "\"params\":{\"name\":\"screenshot\",\"arguments\":{\"size\":320}}}";
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + REMOTE_PORT + "/mcp"))
+                    .header("Authorization", "Bearer " + REMOTE_TOKEN)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json, text/event-stream")
+                    .timeout(Duration.ofSeconds(10))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return new ApiResult(false, "HTTP " + response.statusCode() + ": " + response.body());
+            }
+            var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body());
+            var result = json.path("result");
+            if (result.path("isError").asBoolean()) {
+                return new ApiResult(false, "tool error: " + result);
+            }
+            var image = result.path("content").path(0);
+            if (!"image/jpeg".equals(image.path("mimeType").asText())) {
+                return new ApiResult(false, "no JPEG in result: " + response.body());
+            }
+            byte[] bytes = java.util.Base64.getDecoder().decode(image.path("data").asText());
+            Files.write(new File(reportDir, "mcp-screenshot.jpg").toPath(), bytes);
+            java.awt.image.BufferedImage decoded = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+            if (decoded == null || Math.max(decoded.getWidth(), decoded.getHeight()) != 320) {
+                return new ApiResult(false, "unexpected image size: "
+                        + (decoded == null ? "undecodable" : decoded.getWidth() + "x" + decoded.getHeight()));
+            }
+            int first = decoded.getRGB(0, 0);
+            boolean varied = false;
+            for (int y = 0; y < decoded.getHeight() && !varied; y += 4) {
+                for (int x = 0; x < decoded.getWidth() && !varied; x += 4) {
+                    varied = decoded.getRGB(x, y) != first;
+                }
+            }
+            if (!varied) return new ApiResult(false, "screenshot is a single colour");
+            String meta = result.path("content").path(1).path("text").asText();
+            if (!meta.contains("\"t\"") || !meta.contains("\"audio\"")) {
+                return new ApiResult(false, "no time/audio with the capture: " + meta);
             }
             return new ApiResult(true, null);
         } catch (Exception e) {

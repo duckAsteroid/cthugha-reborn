@@ -12,9 +12,12 @@ import io.javalin.http.staticfiles.Location;
 import io.javalin.http.sse.SseClient;
 import org.eclipse.jetty.util.thread.QueuedThreadPool;
 import io.github.duckasteroid.cthugha.binding.BindingSystem;
-import io.github.duckasteroid.cthugha.binding.ContinuousBinding;
-import io.github.duckasteroid.cthugha.binding.EdgeTriggeredBinding;
+import io.github.duckasteroid.cthugha.eventlog.EventLog;
 import io.github.duckasteroid.cthugha.img.ImageEntry;
+import io.github.duckasteroid.cthugha.mcp.AgentServices;
+import io.github.duckasteroid.cthugha.mcp.McpEndpoint;
+import io.github.duckasteroid.cthugha.mcp.McpTools;
+import org.eclipse.jetty.servlet.ServletHolder;
 import io.github.duckasteroid.cthugha.img.ImageLibrary;
 import io.github.duckasteroid.cthugha.img.RandomImageSource;
 import io.github.duckasteroid.cthugha.map.MapFileReader;
@@ -22,11 +25,8 @@ import io.github.duckasteroid.cthugha.video.VideoEntry;
 import io.github.duckasteroid.cthugha.video.VideoLibrary;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.AbstractValue;
-import io.github.duckasteroid.cthugha.params.action.Action;
 import io.github.duckasteroid.cthugha.params.action.ActionContext;
-import io.github.duckasteroid.cthugha.params.CompilableValue;
 import io.github.duckasteroid.cthugha.params.Node;
-import io.github.duckasteroid.cthugha.params.ParamValues;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,7 +43,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
-import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
@@ -64,6 +63,10 @@ public class RemoteServer {
     private final BooleanSupplier libraryManagerEnabled;
 
     private Javalin app;
+    private volatile EventLog eventLog;
+    private volatile AgentServices agentServices;
+    private ParamOperations ops;
+    private McpEndpoint mcp;
     private volatile Runnable onFirstAuth;
     private volatile KeyRegistry keys;
     private final AtomicBoolean firstAuthFired = new AtomicBoolean(false);
@@ -99,10 +102,34 @@ public class RemoteServer {
         this.keys = keys;
     }
 
+    /** Sets the log remote changes are written to and the MCP {@code events} tool reads. Call before {@link #start()}. */
+    public void setEventLog(EventLog eventLog) {
+        this.eventLog = eventLog;
+    }
+
+    /** Sets the window services behind the MCP {@code screenshot} and {@code audio_state} tools. Call before {@link #start()}. */
+    public void setAgentServices(AgentServices agentServices) {
+        this.agentServices = agentServices;
+    }
+
     public void start() {
+        Runnable treeChanged = () -> broadcaster.broadcastAll("treeChanged", "{}");
+        ops = new ParamOperations(paramRoot, bindings, actionContext, treeChanged, eventLog, "rest");
+        if (config.mcp) {
+            ParamOperations mcpOps = new ParamOperations(paramRoot, bindings, actionContext, treeChanged, eventLog, "mcp");
+            McpTools tools = new McpTools(paramRoot, bindings, mcpOps, serializer, () -> keys, eventLog, agentServices);
+            mcp = new McpEndpoint(tools, tokenStore, mapper, "1.0");
+        }
         app = Javalin.create(cfg -> {
-            cfg.staticFiles.add("/remote", Location.CLASSPATH);
-            cfg.spaRoot.addFile("/", "/remote/index.html", Location.CLASSPATH);
+            if (config.ui) {
+                cfg.staticFiles.add("/remote", Location.CLASSPATH);
+                cfg.spaRoot.addFile("/", "/remote/index.html", Location.CLASSPATH);
+            }
+            if (mcp != null) {
+                // Its own servlet beside Javalin's (mapped to /*): the exact /mcp mapping takes precedence.
+                cfg.jetty.modifyServletContextHandler(handler ->
+                        handler.addServlet(new ServletHolder(mcp.servlet()), McpEndpoint.PATH));
+            }
             cfg.showJavalinBanner = false;
             // Jetty defaults (min=8, max=250) are far too generous for 1-2 clients.
             QueuedThreadPool pool = new QueuedThreadPool(
@@ -301,122 +328,59 @@ public class RemoteServer {
         app.patch("/api/v1/params/*", ctx -> {
             String fullPath = extractNodePath(ctx);
             if (fullPath.endsWith("/animation")) {
-                handlePatchAnimation(ctx, fullPath.substring(0, fullPath.length() - "/animation".length()));
+                String nodePath = fullPath.substring(0, fullPath.length() - "/animation".length());
+                JsonNode body = mapper.readTree(ctx.body());
+                respond(ctx, ops.editAnimation(nodePath, text(body, "script"), bool(body, "enabled")));
                 return;
             }
             Optional<String[]> trigger = splitTriggerPath(fullPath);
             if (trigger.isPresent()) {
-                handlePatchTrigger(ctx, trigger.get()[0], trigger.get()[1]);
-                return;
-            }
-            String nodePath = fullPath;
-            Optional<Node> nodeOpt = findNode(nodePath);
-            if (nodeOpt.isEmpty()) {
-                ctx.status(404).json(Map.of("error", "not_found"));
-                return;
-            }
-            Node node = nodeOpt.get();
-            if (!node.isRemoteAllowed()) {
-                ctx.status(403).json(Map.of("error", "not_allowed"));
+                JsonNode body = mapper.readTree(ctx.body());
+                respond(ctx, ops.editTrigger(trigger.get()[0], trigger.get()[1], text(body, "condition"),
+                        number(body, "cooldown"), text(body, "value"), bool(body, "enabled")));
                 return;
             }
             JsonNode body = mapper.readTree(ctx.body());
-            if (!body.has("value")) {
-                ctx.status(400).json(Map.of("error", "missing_value"));
-                return;
-            }
-            ParamValues.ApplyResult result = ParamValues.applyText(node, body.get("value").asText());
-            switch (result) {
-                case NOT_A_LEAF -> {
-                    ctx.status(400).json(Map.of("error", "not_a_leaf"));
-                    return;
-                }
-                case PARSE_ERROR -> {
-                    ctx.status(400).json(Map.of("error", "invalid_value"));
-                    return;
-                }
-                case OUT_OF_RANGE -> {
-                    ctx.status(400).json(Map.of("error", "value_out_of_range"));
-                    return;
-                }
-                case OK -> { /* fall through to response below */ }
-            }
-            ObjectNode response = serializer.serialize(node);
-            if (node instanceof CompilableValue cv && cv.getLastCompileError() != null) {
-                response.put("compileError", cv.getLastCompileError());
-            }
-            if (node instanceof AbstractValue param && param.isControlled()) {
-                response.put("warning", "controlled_by_animator");
-            }
-            ctx.json(response.toString());
+            respond(ctx, ops.setValue(fullPath, text(body, "value")));
         });
 
         app.post("/api/v1/params/*", ctx -> {
             String fullPath = extractNodePath(ctx);
-
             if (fullPath.endsWith("/animation")) {
-                handleCreateAnimation(ctx, fullPath.substring(0, fullPath.length() - "/animation".length()));
+                String nodePath = fullPath.substring(0, fullPath.length() - "/animation".length());
+                JsonNode body = mapper.readTree(ctx.body());
+                respond(ctx, ops.createAnimation(nodePath, text(body, "script")));
                 return;
             }
-
             if (fullPath.endsWith("/triggers")) {
-                handleCreateTrigger(ctx, fullPath.substring(0, fullPath.length() - "/triggers".length()));
+                String nodePath = fullPath.substring(0, fullPath.length() - "/triggers".length());
+                JsonNode body = mapper.readTree(ctx.body());
+                respond(ctx, ops.createTrigger(nodePath, text(body, "condition"), number(body, "cooldown"),
+                        text(body, "value")));
                 return;
             }
-
             if (fullPath.endsWith("/execute")) {
-                String nodePath = fullPath.substring(0, fullPath.length() - "/execute".length());
-                Optional<Node> nodeOpt = nodePath.isEmpty() ? Optional.of(paramRoot) : findNode(nodePath);
-                if (nodeOpt.isEmpty()) {
-                    ctx.status(404).json(Map.of("error", "not_found"));
-                    return;
-                }
-                Node node = nodeOpt.get();
-                if (!node.isRemoteAllowed()) {
-                    ctx.status(403).json(Map.of("error", "not_allowed"));
-                    return;
-                }
-                if (!(node instanceof Action action)) {
-                    ctx.status(400).json(Map.of("error", "not_an_action"));
-                    return;
-                }
-                action.execute(actionContext);
-                ctx.json("{}");
+                ParamOperations.Result r = ops.runAction(fullPath.substring(0, fullPath.length() - "/execute".length()));
+                if (r.isOk()) ctx.json("{}"); else respond(ctx, r);
                 return;
             }
-
             if (!fullPath.endsWith("/randomise")) {
                 ctx.status(400).json(Map.of("error", "unknown_action"));
                 return;
             }
-            String nodePath = fullPath.substring(0, fullPath.length() - "/randomise".length());
-            Optional<Node> nodeOpt = nodePath.isEmpty() ? Optional.of(paramRoot) : findNode(nodePath);
-            if (nodeOpt.isEmpty()) {
-                ctx.status(404).json(Map.of("error", "not_found"));
-                return;
-            }
-            Node node = nodeOpt.get();
-            if (!node.isRemoteAllowed()) {
-                ctx.status(403).json(Map.of("error", "not_allowed"));
-                return;
-            }
-            node.randomise(new Random());
-            if (node instanceof AbstractValue) {
-                ctx.json(serializer.serialize(node).toString());
-            } else {
-                ctx.json("{}");
-            }
+            ParamOperations.Result r = ops.randomise(fullPath.substring(0, fullPath.length() - "/randomise".length()));
+            if (r.isOk() && !(r.node() instanceof AbstractValue)) ctx.json("{}"); else respond(ctx, r);
         });
 
         app.delete("/api/v1/params/*", ctx -> {
             String fullPath = extractNodePath(ctx);
             if (fullPath.endsWith("/animation")) {
-                handleDeleteAnimation(ctx, fullPath.substring(0, fullPath.length() - "/animation".length()));
+                respond(ctx, ops.removeAnimation(fullPath.substring(0, fullPath.length() - "/animation".length())));
                 return;
             }
             Optional<String[]> trigger = splitTriggerPath(fullPath);
             if (trigger.isPresent()) {
-                handleDeleteTrigger(ctx, trigger.get()[0], trigger.get()[1]);
+                respond(ctx, ops.removeTrigger(trigger.get()[0], trigger.get()[1]));
                 return;
             }
             ctx.status(400).json(Map.of("error", "unknown_action"));
@@ -451,6 +415,9 @@ public class RemoteServer {
         broadcaster.stopFlushing();
         if (app != null) {
             app.stop();
+        }
+        if (mcp != null) {
+            mcp.close();
         }
     }
 
@@ -549,83 +516,6 @@ public class RemoteServer {
         return paramRoot.getChild(nodePath.split("/"));
     }
 
-    /** Resolves {@code nodePath} to an animatable {@link AbstractValue}, writing an error response and returning empty on failure. */
-    private Optional<AbstractValue> resolveAnimatable(Context ctx, String nodePath) {
-        return resolveAnimationTarget(ctx, nodePath, true);
-    }
-
-    /**
-     * Resolves {@code nodePath} to an {@link AbstractValue}, writing an error response and
-     * returning empty on failure. With {@code requireAnimatable} false a non-animatable value is
-     * accepted too, so a binding restored onto one (e.g. from an older config) can still be deleted.
-     */
-    private Optional<AbstractValue> resolveAnimationTarget(Context ctx, String nodePath,
-                                                           boolean requireAnimatable) {
-        Optional<Node> nodeOpt = findNode(nodePath);
-        if (nodeOpt.isEmpty()) {
-            ctx.status(404).json(Map.of("error", "not_found"));
-            return Optional.empty();
-        }
-        Node node = nodeOpt.get();
-        if (!node.isRemoteAllowed()) {
-            ctx.status(403).json(Map.of("error", "not_allowed"));
-            return Optional.empty();
-        }
-        if (!(node instanceof AbstractValue value) || (requireAnimatable && !value.isAnimatable())) {
-            ctx.status(400).json(Map.of("error", "not_animatable"));
-            return Optional.empty();
-        }
-        return Optional.of(value);
-    }
-
-    private void handleCreateAnimation(Context ctx, String nodePath) throws Exception {
-        Optional<AbstractValue> targetOpt = resolveAnimatable(ctx, nodePath);
-        if (targetOpt.isEmpty()) return;
-        AbstractValue target = targetOpt.get();
-        if (bindings.findContinuousBindingFor(nodePath).isPresent()) {
-            ctx.status(409).json(Map.of("error", "already_animated"));
-            return;
-        }
-        JsonNode body = mapper.readTree(ctx.body());
-        String script = body.has("script") ? body.get("script").asText() : "";
-        bindings.addContinuous(nodePath.replace('/', '›'), nodePath, script);
-        broadcaster.broadcastAll("treeChanged", "{}");
-        ctx.json(serializer.serialize(target).toString());
-    }
-
-    private void handlePatchAnimation(Context ctx, String nodePath) throws Exception {
-        Optional<AbstractValue> targetOpt = resolveAnimatable(ctx, nodePath);
-        if (targetOpt.isEmpty()) return;
-        Optional<ContinuousBinding> bindingOpt = bindings.findContinuousBindingFor(nodePath);
-        if (bindingOpt.isEmpty()) {
-            ctx.status(404).json(Map.of("error", "not_animated"));
-            return;
-        }
-        ContinuousBinding binding = bindingOpt.get();
-        JsonNode body = mapper.readTree(ctx.body());
-        if (body.has("script")) {
-            binding.script.setValue(body.get("script").asText());
-        }
-        if (body.has("enabled")) {
-            binding.enabled.setValue(body.get("enabled").asBoolean() ? 1 : 0);
-        }
-        broadcaster.broadcastAll("treeChanged", "{}");
-        ctx.json(serializer.serialize(targetOpt.get()).toString());
-    }
-
-    private void handleDeleteAnimation(Context ctx, String nodePath) {
-        Optional<AbstractValue> targetOpt = resolveAnimationTarget(ctx, nodePath, false);
-        if (targetOpt.isEmpty()) return;
-        Optional<ContinuousBinding> bindingOpt = bindings.findContinuousBindingFor(nodePath);
-        if (bindingOpt.isEmpty()) {
-            ctx.status(404).json(Map.of("error", "not_animated"));
-            return;
-        }
-        bindings.removeBinding(bindingOpt.get());
-        broadcaster.broadcastAll("treeChanged", "{}");
-        ctx.json(serializer.serialize(targetOpt.get()).toString());
-    }
-
     /**
      * Splits a request path ending in {@code .../triggers} or {@code .../triggers/{name}} into
      * {@code {nodePath, name}} (name empty for the bare {@code /triggers} form). Empty if the
@@ -641,82 +531,27 @@ public class RemoteServer {
         return Optional.of(new String[] {nodePath, rest.substring(1)});
     }
 
-    /** Resolves {@code nodePath} to an {@link Action} or settable {@link AbstractValue}, writing an error response and returning empty on failure. */
-    private Optional<Node> resolveTriggerable(Context ctx, String nodePath) {
-        Optional<Node> nodeOpt = findNode(nodePath);
-        if (nodeOpt.isEmpty()) {
-            ctx.status(404).json(Map.of("error", "not_found"));
-            return Optional.empty();
-        }
-        Node node = nodeOpt.get();
-        if (!node.isRemoteAllowed()) {
-            ctx.status(403).json(Map.of("error", "not_allowed"));
-            return Optional.empty();
-        }
-        if (!(node instanceof Action) && !(node instanceof AbstractValue)) {
-            ctx.status(400).json(Map.of("error", "not_triggerable"));
-            return Optional.empty();
-        }
-        return Optional.of(node);
-    }
-
-    private void handleCreateTrigger(Context ctx, String nodePath) throws Exception {
-        Optional<Node> targetOpt = resolveTriggerable(ctx, nodePath);
-        if (targetOpt.isEmpty()) return;
-        JsonNode body = mapper.readTree(ctx.body());
-        String condition = body.has("condition") ? body.get("condition").asText() : "";
-        double cooldown = body.has("cooldown")
-                ? body.get("cooldown").asDouble()
-                : EdgeTriggeredBinding.DEFAULT_COOLDOWN_SECONDS;
-        String value = body.has("value") ? body.get("value").asText() : "";
-        bindings.addEdgeTriggered(condition, nodePath, cooldown, value);
-        broadcaster.broadcastAll("treeChanged", "{}");
-        ctx.json(serializer.serialize(targetOpt.get()).toString());
-    }
-
-    private void handlePatchTrigger(Context ctx, String nodePath, String name) throws Exception {
-        Optional<Node> targetOpt = resolveTriggerable(ctx, nodePath);
-        if (targetOpt.isEmpty()) return;
-        Optional<EdgeTriggeredBinding> bindingOpt = findTriggerOn(nodePath, name);
-        if (bindingOpt.isEmpty()) {
-            ctx.status(404).json(Map.of("error", "not_found"));
+    /** Writes an operation's result: the serialised node plus extras, or its status and error code. */
+    private void respond(Context ctx, ParamOperations.Result r) {
+        if (!r.isOk()) {
+            ctx.status(r.status()).json(Map.of("error", r.error()));
             return;
         }
-        EdgeTriggeredBinding binding = bindingOpt.get();
-        JsonNode body = mapper.readTree(ctx.body());
-        if (body.has("condition")) {
-            binding.condition.setValue(body.get("condition").asText());
-        }
-        if (body.has("cooldown")) {
-            binding.cooldown.setValue(body.get("cooldown").asDouble());
-        }
-        if (body.has("value")) {
-            binding.value.setValue(body.get("value").asText());
-        }
-        if (body.has("enabled")) {
-            binding.enabled.setValue(body.get("enabled").asBoolean() ? 1 : 0);
-        }
-        broadcaster.broadcastAll("treeChanged", "{}");
-        ctx.json(serializer.serialize(targetOpt.get()).toString());
+        ObjectNode response = serializer.serialize(r.node());
+        r.extras().forEach((k, v) -> response.putPOJO(k, v));
+        ctx.json(response.toString());
     }
 
-    private void handleDeleteTrigger(Context ctx, String nodePath, String name) {
-        Optional<Node> targetOpt = resolveTriggerable(ctx, nodePath);
-        if (targetOpt.isEmpty()) return;
-        Optional<EdgeTriggeredBinding> bindingOpt = findTriggerOn(nodePath, name);
-        if (bindingOpt.isEmpty()) {
-            ctx.status(404).json(Map.of("error", "not_found"));
-            return;
-        }
-        bindings.removeBinding(bindingOpt.get());
-        broadcaster.broadcastAll("treeChanged", "{}");
-        ctx.json(serializer.serialize(targetOpt.get()).toString());
+    private static String text(JsonNode body, String field) {
+        return body.has(field) ? body.get(field).asText() : null;
     }
 
-    /** Looks up an edge-triggered binding by name, rejecting a name that doesn't currently target {@code nodePath} (e.g. a stale client-side reference to a since-retargeted or deleted trigger). */
-    private Optional<EdgeTriggeredBinding> findTriggerOn(String nodePath, String name) {
-        return bindings.findEdgeTriggeredBindingByName(name)
-                .filter(b -> b.target.getValue().equals(nodePath));
+    private static Double number(JsonNode body, String field) {
+        return body.has(field) ? body.get(field).asDouble() : null;
+    }
+
+    private static Boolean bool(JsonNode body, String field) {
+        return body.has(field) ? body.get(field).asBoolean() : null;
     }
 
     private void handleUpdateVideoMetadata(Context ctx, String file) throws IOException {

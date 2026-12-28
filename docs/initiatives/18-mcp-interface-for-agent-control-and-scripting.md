@@ -1,8 +1,11 @@
 ---
 type: feature
-status: draft
+status: done
 updated: 2026-12-28
 tags: [agent-control]
+docs_impact:
+  - docs/REMOTE_CONTROL.md
+  - CLAUDE.md
 ---
 # MCP interface for agent control and scripting
 
@@ -21,36 +24,37 @@ Pairing a screenshot with the audio snapshot from the same frame lets the agent 
 ## Decisions
 
 - "Seeing the UX" means the rendered visualisation only. The phone remote UI (`:remote-ui`) is for people, not agents, and is out of scope.
-- The MCP server runs inside the app (in the JVM alongside `RemoteServer`'s Javalin server, over the MCP HTTP transport), not as a separate bridge process over the REST API. Screenshots, audio state and the event log all depend on app internals (the GL thread, `BeatClock`, `MusicClock`, binding firings), so a bridge would need nearly as many app changes plus an extra component to package.
-- The agent authenticates with the same bearer token as the phone remote (`TokenStore`), not a separate agent token.
-- A screen capture for the agent must not make the GL thread lag (no dropped or late frames). render-core's screenshot path (`GLWindow.captureNextFrame()` → `readFramebuffer()`) does not meet this: it calls `glReadPixels` into client memory, which blocks until the GPU has finished the frame, and then converts the full-resolution pixels to a `BufferedImage` on the GL thread; only the PNG encoding and writing run on another thread. The capture therefore has to be asynchronous, as render-core's video recording path already is (PBO `glReadPixels`, read back a frame later):
-  - downscale on the GPU first (blit the frame into a small FBO), so only an agent-sized image is read back;
-  - read it back into a pixel-pack buffer object and fence it, mapping it on a later frame once the fence has signalled, never waiting on it;
-  - convert and encode the image (and answer the MCP request) off the GL thread.
+- The MCP server runs inside the app, served by `RemoteServer`'s Javalin server on the same port and interface at `/mcp`, rather than as a separate bridge over the REST API. Screenshots, audio state and the event log all depend on app internals (the GL thread, `BeatClock`, `MusicClock`, binding firings).
+- **Q1** It uses the official MCP Java SDK, `mcp-core` with `mcp-json-jackson2` (Jackson 2, so no dependency on ct#22). Its servlet transport runs in Javalin 6's Jetty 11 as its own servlet beside Javalin's `/*` servlet, and the transport is proved by `McpEndpointTest` over real HTTP.
+- **Q2** A small fixed set of generic tools addressed by parameter path, not one tool per node (the tree has ~500 entries and changes as waves and animations are added). Tree tools: `describe` (the ct#17 `ParamReference`, optionally one subtree, optionally live), `get_params`, `set_value`, `run_action`, `set_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`. Observation tools: `screenshot`, `audio_state`, `events`. Runtime subtrees are created by following the reference's templates (e.g. `set_value("Wave/New Type", 2)` then `run_action("Wave/New Wave")`). The logic of `RemoteServer`'s `PATCH`/`POST`/`DELETE /api/v1/params/*` handlers lives in `ParamOperations`, used by both REST and MCP, so the two give the same validation and error codes.
+- **Q3** Three independent switches, each in `cthugha.ini`'s `[remote]` section and overridable on the command line:
+    - `enabled = false` / `--no-remote`: no server at all.
+    - `mcp = false` / `--no-mcp`: no `/mcp`; the REST API and UI are unaffected. Default on.
+    - `ui = false` / `--no-remote-ui`: the `remote-ui` bundle is not served (neither the phone UI nor the Library Manager) and no QR overlay is shown; the REST API, SSE and `/mcp` stay up. Default on. E.g. a headless agent-only run is `--no-remote-ui`.
+- **Q4** The agent authenticates with the same bearer token as the phone remote (`TokenStore`), configured as a fixed token with `[remote] token = …` / `--remote-token=`, with the same value in the agent's MCP client config. There is no new token-delivery mechanism, and the docs say to set a fixed token for agent use.
+- A screen capture for the agent must not make the GL thread lag. render-core's screenshot path (`GLWindow.captureNextFrame()`) blocks on `glReadPixels` into client memory and converts the full frame on the GL thread, so the capture is asynchronous instead.
+- **Q5** `screenshot` captures the displayed frame (the default framebuffer after the screen pass, overlays included). `FrameGrabber` blits it, scaled, into a small renderbuffer, starts `glReadPixels` into a pixel-pack buffer and places a fence, then checks the fence on later frames with a zero timeout and maps the buffer once it has signalled. Nothing is written to disk; the image is built and encoded off the GL thread and returned inline as MCP image content.
+    - **Size**: long edge `size`, default 512 px, at most 1024, never larger than the window (16:9 at 512 is 512×288).
+    - **Format**: JPEG (quality 0.85) by default, `format: "png"` on request.
+    - **Pairing**: each capture also returns its time `t` (seconds on the event log's clock) and the `audio_state` read on the frame it was taken.
+    - **Burst**: not in this version; an agent calls `screenshot` repeatedly.
+- **Q6** `EventLog` is an in-memory ring of the last 1,000 entries (lost on restart), each with a monotonic sequence number and a time on the same clock as `screenshot`'s `t`. It logs:
+    - music events, when `MusicClock` raises their one-tick flag (the moment scripts see them);
+    - trigger firings: binding, target, applied value or action, result, and the reason when it failed;
+    - binding errors, only when one appears, changes or clears;
+    - successful REST and MCP changes (set value, run action, randomise, animation and trigger create/edit/delete), tagged with their source.
 
-  The GL thread's work per capture is then a blit, an async read and a fence check.
-- **Q1** Use the official MCP Java SDK: `mcp-core` with `mcp-json-jackson2` (keeps Jackson 2, so this does not depend on ct#22), its servlet Streamable HTTP transport mounted in Javalin's Jetty, with the bearer-token check applied to that servlet as `RemoteServer.authFilter` applies it to the REST routes. The SDK is built against Jakarta Servlet 6.1 while Javalin 6 runs Jetty 11 (Servlet 5.0), so the first implementation step proves the transport works there behind the auth. If it does not, fall back to a hand-written stateless `POST /mcp` JSON-RPC endpoint on Javalin (`initialize`, `tools/list`, `tools/call`, `ping`; `GET /mcp` answers 405) rather than taking ct#23 (Javalin 7) as a dependency. Either way the tools are plain request/response, so the tool layer does not depend on which transport is used.
-- **Q2** A small fixed set of generic tools addressed by parameter path, not one generated tool per node (the tree has ~500 entries and changes as waves and animations are added). Tree tools: `describe` (the ct#17 `ParamReference`, optionally one subtree, optionally with live state), `get_params`, `set_value(path, value)`, `run_action(path)`, `set_animation(path, script)` / `remove_animation(path)`, and `add_trigger` / `edit_trigger` / `remove_trigger`; observation tools: `screenshot`, `audio_state`, `events`. Runtime subtrees are created by following the reference's templates (e.g. `set_value("Wave/New Type", 2)` then `run_action("Wave/New Wave")`). The logic in `RemoteServer`'s `PATCH`/`POST`/`DELETE /api/v1/params/*` handlers moves into a shared class used by both REST and MCP, so the two behave identically (same validation, same errors, e.g. 400 for animating a `withNoAnimate()` parameter).
-- **Q3** MCP is served by `RemoteServer`'s own Javalin server, on the same port and interface, at `/mcp`, behind the same `authFilter` as the REST routes. Three independent switches, each settable in `cthugha.ini`'s `[remote]` section and overridable on the command line (`RemoteConfig.parse`, as the other remote settings are):
-    - `enabled = false` / `--no-remote` — no server at all (unchanged).
-    - `mcp = false` / `--no-mcp` — no `/mcp` endpoint; the REST API and UI are unaffected. Default on.
-    - `ui = false` / `--no-remote-ui` — the `remote-ui` bundle is not served (neither the phone UI nor the desktop Library Manager load; today `RemoteServer` adds it unconditionally) and the QR overlay is not shown on startup or token rotation; the REST API (`/api/v1/*`) and SSE stay up. Default on.
-  
-    E.g. a headless agent-only run is `--no-remote-ui`: MCP and the API, no QR on screen.
-- **Q4** An agent uses a fixed token, configured with the existing `[remote] token = …` / `--remote-token=` (`RemoteConfig.fixedToken`, `TokenStore`'s fixed-token constructor), with the same value in the agent's MCP client config. No new token-delivery mechanism (no token file). With a random token the agent has no way to learn it except the QR overlay or the log; the docs say to set a fixed token for agent use. Logging of the remote URL is unchanged.
-- **Q5** `screenshot` captures the displayed frame (the default framebuffer after the screen pass, overlays included) through the asynchronous path decided above: a GPU blit into a small FBO, `glReadPixels` into a pixel-pack buffer object with a fence, mapped on a later frame once the fence has signalled. The pixels stay in memory — nothing is written to disk — and are encoded off the GL thread and returned inline as MCP `ImageContent` (base64 data plus MIME type).
-    - **Size**: agent-chosen long edge via `size`, default 512 px, capped at 1024 (a 16:9 frame at 512 is 512×288); the downscale happens in the blit.
-    - **Format**: JPEG (quality ~85) by default, `format: "png"` on request.
-    - **Pairing**: each capture also returns its capture time (seconds since start, the same clock as the event log) and the `audio_state` snapshot from that frame, e.g. `t: 12.61`, `{bpm: 124, beatPhase: 0.3, kick: 0.0, section: "groove", intensity: 0.72, …}`.
-    - **Burst**: not in the first version (one PBO and fence per capture); an agent can call `screenshot` repeatedly. A burst is left for a later initiative.
-- **Q6** An in-memory ring of the last 1,000 entries (lost on restart), each with a monotonic sequence number and a time on the same clock as `screenshot`'s `t`. Logged:
-    - music events, when `MusicClock` releases their one-tick flag (the moment scripts see them), not when render-core queues them;
-    - trigger firings — binding, target, applied value or action, result, and the reason when the target didn't resolve;
-    - binding errors, only when one appears or clears (not every tick);
-    - parameter changes made through MCP or REST (set value, run action, animation and trigger create/edit/delete).
-  
-    Read with `events(since?: seq, limit?: 200)`: returns the entries after `since`, `next` (the cursor for the following call) and `missed` (how many entries after `since` the ring overwrote before they were read); with no `since`, the newest `limit` entries. E.g. `events(since: 412)` → `{next: 415, missed: 0, events: [{seq: 413, t: 14.20, kind: "music", type: "drop"}, {seq: 414, t: 14.21, kind: "trigger", binding: "Trigger 2", target: "Images/Flash White", result: "ran"}, …]}`.
-- **Q7** Neither needs MCP-specific tools. ct#17 (done) provides the model `describe` returns. ct#19 (live quotes) is its own initiative, implemented separately: whatever it adds to the parameter tree is reachable through the generic `set_value` / `run_action` tools and documented by `describe`, so ct#18 adds nothing for quotes.
+  `events(since?, limit? = 200)` returns the entries after `since`, `next` (the cursor for the following call) and `missed` (entries after `since` the ring overwrote before they were read); with no `since`, the newest `limit` entries.
+- **Q7** Neither ct#17 nor ct#19 needs MCP-specific tools: `describe` returns ct#17's model, and ct#19's `Quotes/Custom` nodes are reached through `set_value` / `run_action`.
+
+### Implementation decisions
+
+- The transport is the SDK's stateless Streamable HTTP servlet (`HttpServletStatelessServerTransport`): every tool is request/response, so sessions and server-sent notifications aren't needed. `GET /mcp` answers 405.
+- `/mcp` checks the token in its own servlet wrapper (`Authorization: Bearer` only), since Javalin's `before` filter only covers Javalin's servlet. It doesn't fire `onFirstAuth`, so an agent connecting doesn't hide the QR code before a phone has scanned it.
+- A tool failure sets `isError` and answers `{"error": code, "status": httpStatus}` with the REST API's error code.
+- `set_animation` creates the animation or edits the one already on the path. `set_value` turns a JSON boolean into `1`/`0`; `add_trigger` answers the new trigger's name.
+- One capture is in flight at a time and later requests queue. A multisampled default framebuffer is resolved at full size before the scaling blit. A capture not finished within 5 s answers `capture_timeout` (e.g. a minimised window that isn't rendering).
+- The event log's clock is seconds since the app started.
 
 ## Dependencies
 
@@ -60,10 +64,26 @@ _None._
 
 - [17 Browsable documentation of the parameter tree](17-browsable-documentation-of-the-parameter-tree.md)
 
+## Appendix: Rejected alternatives
+
+- **A separate bridge process over the REST API.** Screenshots, audio state and the event log need app internals, so a bridge would need nearly as many app changes plus an extra component to package.
+- **A separate agent token or token file.** The phone's token, fixed for agent use, is enough, and a token file adds a delivery mechanism to secure.
+- **render-core's existing screenshot path** (`GLWindow.captureNextFrame()` → `readFramebuffer()`). It blocks the GL thread on `glReadPixels` into client memory and converts the full-resolution frame there.
+- **A hand-written `POST /mcp` JSON-RPC endpoint on Javalin, or moving to Javalin 7 (ct#23).** These were the fallbacks if the SDK's servlet transport didn't work on Jetty 11. It does, so neither was needed.
+- **One generated tool per parameter node.** The tree has ~500 entries and changes at runtime.
+- **A screenshot burst.** Left for a later initiative; repeated `screenshot` calls cover it for now.
+
 ## Open questions
 
 _None._
 
 ## Acceptance criteria
 
-_What must be true when this is done._
+- [x] `/mcp` is served by `RemoteServer`'s Javalin server through the MCP Java SDK's servlet transport; a request without the bearer token gets 401, and `initialize`, `tools/list` and `tools/call` work with it (covered by a test).
+- [x] `[remote] mcp` / `--no-mcp` turns off only `/mcp`; `[remote] ui` / `--no-remote-ui` stops serving the `remote-ui` bundle and showing the QR overlay while the REST API and SSE stay up.
+- [x] The tree tools (`describe`, `get_params`, `set_value`, `run_action`, `set_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`) share their logic with the REST handlers, so the two give the same validation and errors (covered by tests).
+- [x] `screenshot` returns the displayed frame as inline JPEG (default) or PNG at the requested long edge (default 512, max 1024), with its capture time and the `audio_state` from that frame; the GL thread only blits, starts an async read into a PBO and polls a fence, never waiting on it.
+- [x] `audio_state` returns the `BeatClock` and `MusicClock` values.
+- [x] `events` reads a 1,000-entry in-memory ring of music events, trigger firings, binding error appear/clear and REST/MCP parameter changes, with `since`/`limit`, `next` and `missed` (covered by a test).
+- [x] `docs/REMOTE_CONTROL.md` and `CLAUDE.md` describe the MCP interface, its switches and setting a fixed token for agents.
+- [x] `./gradlew test` passes.

@@ -191,6 +191,11 @@ public final class ContinuousBinding extends Binding implements AnimationBinding
     }
 
     @Override
+    protected String currentError() {
+        return getCompileError();
+    }
+
+    @Override
     public String getCompileError() {
         AbstractValue av = boundValue;
         if (av != null && !av.isAnimatable()) {

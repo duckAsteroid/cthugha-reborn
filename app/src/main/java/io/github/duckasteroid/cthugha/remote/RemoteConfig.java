@@ -19,6 +19,10 @@ public class RemoteConfig {
     public long animationBroadcastIntervalMs = 100;
     /** Fixed bearer token, e.g. for local dev so the same URL survives app restarts. Null = random per-rotation (default). */
     public String fixedToken = null;
+    /** Whether {@code /mcp} (the MCP server for agents) is served. */
+    public boolean mcp = true;
+    /** Whether the remote-ui bundle (phone UI, Library Manager) is served and the QR overlay shown. */
+    public boolean ui = true;
     /** Whether the Screenshot/Record/Stop Recording buttons appear in the remote UI header. */
     public boolean screenCaptureToolbar = true;
 
@@ -34,6 +38,10 @@ public class RemoteConfig {
         String iniMaxThreads = Config.singleton().getConfig("remote", "max_threads", "");
         String iniScreenCaptureToolbar = Config.singleton().getConfig("remote", "screen_capture_toolbar", "true");
         if (!iniEnabled.isBlank()) config.enabled = Boolean.parseBoolean(iniEnabled.trim());
+        String iniMcp = Config.singleton().getConfig("remote", "mcp", "");
+        if (!iniMcp.isBlank()) config.mcp = Boolean.parseBoolean(iniMcp.trim());
+        String iniUi = Config.singleton().getConfig("remote", "ui", "");
+        if (!iniUi.isBlank()) config.ui = Boolean.parseBoolean(iniUi.trim());
         if (!iniScreenCaptureToolbar.isBlank()) config.screenCaptureToolbar = Boolean.parseBoolean(iniScreenCaptureToolbar.trim());
         try { config.port = Integer.parseInt(iniPort.trim()); } catch (NumberFormatException ignored) {}
         try { config.qrTimeoutSeconds = Integer.parseInt(iniQr.trim()); } catch (NumberFormatException ignored) {}
@@ -50,6 +58,10 @@ public class RemoteConfig {
             if (arg.equals("--no-remote")) {
                 config.enabled = false;
                 break;
+            } else if (arg.equals("--no-mcp")) {
+                config.mcp = false;
+            } else if (arg.equals("--no-remote-ui")) {
+                config.ui = false;
             } else if (arg.startsWith("--remote-port=")) {
                 config.port = Integer.parseInt(arg.substring("--remote-port=".length()));
             } else if (arg.startsWith("--remote-qr-timeout=")) {

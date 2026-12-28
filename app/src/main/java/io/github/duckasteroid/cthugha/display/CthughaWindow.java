@@ -45,6 +45,8 @@ import io.github.duckasteroid.cthugha.dump.DumpConfig;
 import io.github.duckasteroid.cthugha.remote.RemoteConfig;
 import io.github.duckasteroid.cthugha.remote.RemoteEventBroadcaster;
 import io.github.duckasteroid.cthugha.remote.RemoteServer;
+import io.github.duckasteroid.cthugha.mcp.AgentServices;
+import io.github.duckasteroid.cthugha.mcp.AudioState;
 import io.github.duckasteroid.cthugha.remote.TokenStore;
 
 import java.awt.Dimension;
@@ -179,13 +181,15 @@ public class CthughaWindow extends GLWindow {
 
     // Ordered render phase list (Wave, Flash, Quote, Notif, and optionally QrPhase)
     private List<RenderPhase> phases;
-    private QrPhase qrPhase;  // non-null only when remote is enabled
+    private QrPhase qrPhase;  // non-null only when the remote server and its UI are enabled
 
     private final RemoteConfig remoteConfig;
     private final DumpConfig dumpConfig;
     private TokenStore tokenStore;
     private RemoteEventBroadcaster broadcaster;
     private RemoteServer remoteServer;
+    /** Frame captures for the MCP screenshot tool; created in init() on the GL thread. */
+    private FrameGrabber frameGrabber;
 
     public CthughaWindow(boolean stdinEnabled, String keyInputPath, RemoteConfig remoteConfig, DumpConfig dumpConfig) {
         this(stdinEnabled, keyInputPath, remoteConfig, dumpConfig, resolveDisplaySize());
@@ -367,8 +371,11 @@ public class CthughaWindow extends GLWindow {
         cthugha.pulse.source.setOnRestored(
                 () -> pulseRegenerator.request(TranslationRegenerator.Request.RESTORE));
 
-        // Remote setup: create QrPhase and add to phase list before tree build
-        if (remoteConfig != null && remoteConfig.enabled) {
+        frameGrabber = new FrameGrabber(cthugha.eventLog::now, this::audioState,
+                task -> Thread.ofVirtual().name("frame-capture").start(task));
+
+        // Remote setup: create QrPhase and add to phase list before tree build (no QR without the UI)
+        if (remoteConfig != null && remoteConfig.enabled && remoteConfig.ui) {
             QrOverlay qrOverlay = new QrOverlay(remoteConfig.qrTimeoutSeconds, remoteConfig.qrLogoPercent);
             qrPhase = new QrPhase(qrOverlay);
             phases.add(qrPhase);
@@ -396,6 +403,13 @@ public class CthughaWindow extends GLWindow {
             broadcaster = new RemoteEventBroadcaster();
             remoteServer = new RemoteServer(cthugha, cthugha.bindings, tokenStore, broadcaster, remoteConfig, actionContext,
                     () -> cthugha.libraryManagerEnabled.value);
+            remoteServer.setEventLog(cthugha.eventLog);
+            remoteServer.setAgentServices(new AgentServices() {
+                @Override public java.util.Map<String, Object> audioState() { return CthughaWindow.this.audioState(); }
+                @Override public java.util.concurrent.CompletableFuture<Capture> capture(int longEdge) {
+                    return frameGrabber.request(longEdge);
+                }
+            });
             remoteServer.start();
 
             cthugha.translateSource.setOnTreeChanged(
@@ -425,11 +439,11 @@ public class CthughaWindow extends GLWindow {
             remoteNode.addChild(rotateToken);
             generalGroup.addChild(remoteNode);
 
-            remoteServer.setOnFirstAuth(() -> qrPhase.hide());
+            if (qrPhase != null) remoteServer.setOnFirstAuth(() -> qrPhase.hide());
 
             String initialUrl = tokenStore.rotate(NetworkUtils.detectBaseUrl(remoteConfig));
             LOG.info("Remote URL: {}", initialUrl);
-            qrPhase.show(initialUrl);  // safe to call before init()
+            if (qrPhase != null) qrPhase.show(initialUrl);  // safe to call before init()
         }
 
         // GL backbone: fixed-role R16 indexed textures (single-channel, 0-65535 palette index range)
@@ -627,7 +641,15 @@ public class CthughaWindow extends GLWindow {
         // Screen overlays: each phase manages its own blend state
         for (RenderPhase p : phases) p.screenRender(this);
 
+        // MCP screenshots: read the finished frame back asynchronously (never waits on the GPU)
+        frameGrabber.frame(win.width, win.height);
+
         if (frameTimeStats != null) frameTimeStats.renderEnd();
+    }
+
+    /** The audio analysis for the MCP audio_state tool and screenshots. */
+    private java.util.Map<String, Object> audioState() {
+        return AudioState.of(cthugha.beatClock, cthugha.musicClock);
     }
 
     /**
@@ -644,6 +666,7 @@ public class CthughaWindow extends GLWindow {
     @Override
     public void dispose() {
         if (splashRenderer != null) splashRenderer.dispose();
+        if (frameGrabber != null) frameGrabber.dispose();
         if (phases != null) {
             for (RenderPhase p : phases) p.dispose();
         }

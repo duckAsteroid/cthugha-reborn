@@ -7,6 +7,8 @@ import io.github.duckasteroid.cthugha.display.AudioSourceNode;
 import io.github.duckasteroid.cthugha.display.MusicClock;
 import io.github.duckasteroid.cthugha.display.BeatClock;
 import io.github.duckasteroid.cthugha.display.phase.DebugBeatsPhase;
+import io.github.duckasteroid.cthugha.eventlog.EventLog;
+import com.asteroid.duck.opengl.util.audio.music.MusicEvent;
 import io.github.duckasteroid.cthugha.display.phase.FlashPhase;
 import io.github.duckasteroid.cthugha.display.phase.NotifPhase;
 import io.github.duckasteroid.cthugha.display.phase.QuotePhase;
@@ -84,6 +86,9 @@ public class JCthugha extends ParamNode implements Closeable {
 	/** Dynamic list of wave visualisation instances (replaces the old fixed one-of-each-type fields). */
 	public WaveSystem waveSystem = new WaveSystem();
 	public BindingSystem bindings = new BindingSystem();
+
+	/** What happened recently (music events, trigger firings, binding errors, remote changes), for the MCP {@code events} tool. */
+	public final EventLog eventLog = new EventLog();
 	public AudioSourceNode audioSource = new AudioSourceNode();
 	public TabStore tabStore = new TabStore(java.nio.file.Paths.get("tabs"));
 	public GeneratorRegistry translateSource = new GeneratorRegistry(tabStore);
@@ -141,6 +146,7 @@ public class JCthugha extends ParamNode implements Closeable {
 	 */
 	public JCthugha(Path configsRoot) {
 		super("JCthugha");
+		bindings.setEventLog(eventLog);
 		screenConfigStore = new ScreenConfigStore(configsRoot);
 		currentStateStore = new CurrentStateStore(configsRoot);
 		currentStatePersister = new CurrentStatePersister(currentStateStore, this, CURRENT_STATE_WRITE_INTERVAL);
@@ -232,12 +238,24 @@ public class JCthugha extends ParamNode implements Closeable {
 		try {
 			frameRate.ping();
 			MusicClock music = musicClock;
-			if (music != null) music.tick();
+			if (music != null) {
+				music.tick();
+				logMusicEvents(music);
+			}
 			bindings.tick();
 		} catch (Throwable t) {
 			LOG.error("Processing main loop", t);
 		}
 		return Duration.between(start, Instant.now());
+	}
+
+	/** Logs each music event whose one-tick flag rose this tick: the moment scripts see it. */
+	private void logMusicEvents(MusicClock music) {
+		for (MusicEvent.Type type : MusicEvent.Type.values()) {
+			if (music.fired(type)) {
+				eventLog.log("music", "type", type.name().toLowerCase());
+			}
+		}
 	}
 
 	public void notify(String message) {

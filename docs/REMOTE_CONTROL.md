@@ -2,7 +2,7 @@
 
 ## Overview
 
-The remote control feature allows a phone or tablet on the same local network to control Cthugha's runtime parameters via a browser-based UI. A lightweight embedded HTTP server exposes the parameter tree as a REST API; a React single-page application (served from the same server) provides the UI. Access is secured with a rotating bearer token displayed as a QR code on screen.
+The remote control feature allows a phone or tablet on the same local network to control Cthugha's runtime parameters via a browser-based UI. A lightweight embedded HTTP server exposes the parameter tree as a REST API; a React single-page application (served from the same server) provides the UI. The same server answers MCP at `/mcp`, so an agent can control the visualisation and watch what it does (see [MCP](#mcp-agent-control)). Access is secured with a rotating bearer token displayed as a QR code on screen.
 
 ---
 
@@ -105,6 +105,8 @@ The QR overlay also has its own auto-hide timeout (`qr_display_seconds` in `[rem
 
 A Javalin `before` filter (`RemoteServer.authFilter`) applies to every path under `/api/` except `GET /api/v1/info` and `GET /api/v1/maps/preview/*`. Static SPA assets under `/remote/**` and the SPA root `/` are never gated (they contain no state).
 
+`/mcp` is a separate servlet (see [MCP](#mcp-agent-control)) and checks the same token itself, from the `Authorization: Bearer` header only; it does not fire `onFirstAuth`, so an agent connecting doesn't hide the QR code before a phone has scanned it.
+
 Missing or invalid token → `401` with body `{"error": "invalid_token"}`. The first request that *does* pass the check after a token rotation fires the `onFirstAuth` callback exactly once (latched by an `AtomicBoolean`, re-armed by `resetFirstAuth()` on the next rotation).
 
 ---
@@ -203,6 +205,8 @@ Sets the value of a leaf node.
 #### `POST /api/v1/params/{path}/execute`
 Invokes an `Action` node (`Action.execute(actionContext)`). Returns `{}` on success, `400 not_an_action` if the target isn't an action, `403 not_allowed` if `isRemoteAllowed()` is false, `404` if the path doesn't exist. Path may be empty (root) or a nested path, e.g. `Configs/my_favourite/Load/execute`.
 
+The writes on this page (`PATCH`/`POST`/`DELETE` under `/api/v1/params/`) go through `ParamOperations`, which the MCP tools share, so both validate the same way and fail with the same error codes. Each successful write is recorded in the event log the MCP `events` tool reads.
+
 #### `POST /api/v1/params/{path}/randomise`
 Calls `node.randomise(rng)` on the specified node (a fresh `java.util.Random` per call). Works on containers (randomises all descendants) or individual leaves. Returns the updated node JSON for a leaf, `{}` for a container.
 
@@ -248,6 +252,63 @@ There is no separate `paramControlled` event — a change to `controlled` alone 
 
 #### `GET /api/v1/info`
 Unauthenticated. Returns `{"version": "1.0"}`. Safe to call to check liveness before a token is known.
+
+---
+
+## MCP (agent control)
+
+`/mcp` serves the Model Context Protocol so an agent can script the visualisation and observe the result. It is the MCP Java SDK's stateless Streamable HTTP servlet transport (`HttpServletStatelessServerTransport`, built in `mcp/McpEndpoint`), added to Javalin's Jetty as its own servlet beside Javalin's `/*` servlet. `POST /mcp` answers each JSON-RPC request with one JSON response (the client must send `Accept: application/json, text/event-stream`); `GET /mcp` answers `405`. There are no sessions and no server-sent notifications: every tool is request/response.
+
+The servlet rejects a request without the bearer token in `Authorization: Bearer <token>` with `401 {"error":"invalid_token"}`. Since the token is otherwise only shown in the QR code and the log, set a fixed one for agent use (`[remote] token = …` or `--remote-token=…`) and put the same value in the agent's MCP client configuration, e.g.:
+
+```json
+{ "type": "http", "url": "http://localhost:8363/mcp",
+  "headers": { "Authorization": "Bearer my-agent-token" } }
+```
+
+### Tools
+
+The tools (`mcp/McpTools`) are a fixed set addressed by parameter path; the tree changes as waves and animations are added, so there is no tool per node. Each answers JSON text. A failure sets the result's `isError` and answers `{"error": code, "status": httpStatus}` with the code the REST API would give (`not_found`, `not_allowed`, `value_out_of_range`, `not_animatable`, `already_animated`, `not_animated`, …).
+
+| Tool | Arguments | Does |
+|---|---|---|
+| `describe` | `path?`, `live?` | `ParamReference` (as `GET /api/v1/reference`), optionally only the entries at and under `path`; templates are always included |
+| `get_params` | `path?` | The node as `GET /api/v1/params/{path}` serialises it |
+| `set_value` | `path`, `value` | As `PATCH /api/v1/params/{path}`; a JSON boolean becomes `1`/`0`, an enum takes its option index |
+| `run_action` | `path` | As `POST …/execute` |
+| `set_animation` | `path`, `script`, `enabled?` | Creates the continuous binding on `path`, or edits the one already there |
+| `remove_animation` | `path` | As `DELETE …/animation` |
+| `add_trigger` | `path`, `condition`, `cooldown?`, `value?` | As `POST …/triggers`; the answer's `trigger` is the new trigger's name |
+| `edit_trigger` | `path`, `name`, `condition?`, `cooldown?`, `value?`, `enabled?` | As `PATCH …/triggers/{name}` |
+| `remove_trigger` | `path`, `name` | As `DELETE …/triggers/{name}` |
+| `screenshot` | `size?` (long edge, default 512, max 1024), `format?` (`jpeg` default, `png`) | The next displayed frame, overlays included, as inline image content, followed by text `{t, width, height, audio}` |
+| `audio_state` | — | `BeatClock` (bpm, beatConfidence, beatPhase, beatCount, beatPulse, kick) and `MusicClock` values (silent, levelDb, intensity, bass, brightness, noisiness, busyness, kickRate, low/mid/high, key, keyConfidence, arousal, valence, section, sectionTime, novelty, lastEvent, sinceLastEvent); `available: false` before audio starts |
+| `events` | `since?`, `limit?` (default 200) | Event log entries, see below |
+
+Runtime subtrees are created through ordinary values and actions, following `describe`'s templates, e.g. `set_value("Wave/New Type", 2)` then `run_action("Wave/New Wave")`.
+
+### Screenshots
+
+`FrameGrabber` (`display/`) captures without making the GL thread wait. At the end of a frame's screen pass it blits the default framebuffer (scaled, linear) into a small renderbuffer the size of the capture, starts `glReadPixels` into a pixel-pack buffer and places a fence. Each later frame checks the fence with a zero timeout; once it has signalled, the buffer is mapped and its bytes copied out. Flipping them into an image happens on a virtual thread, and JPEG (quality 0.85) or PNG encoding on the thread answering the request. One capture is in flight at a time. The capture is never larger than the window. A multisampled default framebuffer is first resolved at full size, since a scaling blit can't read multisampled pixels. Each capture carries its time `t` (seconds on the event log's clock) and the `audio_state` read on the frame it was taken, so an agent can line it up with `events`. A capture that hasn't finished in 5 s (e.g. a minimised window that isn't rendering) answers `capture_timeout`.
+
+### Event log
+
+`EventLog` (`eventlog/`, held as `JCthugha.eventLog`) is an in-memory ring of the last 1,000 entries, lost on restart. Each has a sequence number `seq`, a time `t` in seconds since the app started, a `kind` and kind-specific fields:
+
+| `kind` | Logged when | Fields |
+|---|---|---|
+| `music` | `MusicClock` raises an event's one-tick flag, the moment scripts see it | `type` (`music_start`, `silence_start`, `breakdown_start`, `buildup_start`, `drop`, `section_change`, `track_change`) |
+| `trigger` | A trigger fires | `binding`, `target`, `result` (`ran`, `set` or `failed`), `value`, `reason` (why it failed) |
+| `binding_error` | A binding's error (compile error, non-animatable target) appears, changes or clears | `binding`, `target`, `error`, or `cleared: true` |
+| `change` | A REST or MCP write succeeds | `op` (`set_value`, `run_action`, `randomise`, `set_animation`, `edit_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`), `path`, `source` (`rest` or `mcp`), and the value, script, trigger or condition involved |
+
+`events(since: n)` returns the entries after `n`, oldest first, up to `limit`; with no `since`, the newest `limit`. The answer's `next` is the `since` for the following call, and `missed` counts the entries after `since` that the ring overwrote before they were read:
+
+```json
+{"next": 415, "missed": 0, "events": [
+  {"seq": 413, "t": 14.2, "kind": "music", "type": "drop"},
+  {"seq": 414, "t": 14.21, "kind": "trigger", "binding": "Trigger 2", "target": "Images/Flash White", "result": "ran"}]}
+```
 
 ---
 
@@ -362,23 +423,25 @@ qr_logo_size = 10
 ```
 
 ```
-cthugha [--no-remote] [--remote-port=N] [--remote-qr-timeout=N] [--remote-interface=NAME] [--remote-token=VALUE]
+cthugha [--no-remote] [--no-mcp] [--no-remote-ui] [--remote-port=N] [--remote-qr-timeout=N] [--remote-interface=NAME] [--remote-token=VALUE]
 ```
 
 | `[remote]` ini key | CLI flag | Default | Meaning |
 |---|---|---|---|
 | `enabled` | `--no-remote` (forces off) | `false` (code default; shipped ini sets `true`) | Start the embedded HTTP server |
+| `mcp` | `--no-mcp` (forces off) | `true` | Serve `/mcp`; the REST API and UI are unaffected |
+| `ui` | `--no-remote-ui` (forces off) | `true` | Serve the `remote-ui` bundle (phone UI and Library Manager) and show the QR overlay; the REST API, SSE and `/mcp` stay up either way |
 | `port` | `--remote-port=N` | `8080` (code default; shipped ini sets `8363`) | TCP port to bind |
 | `qr_display_seconds` | `--remote-qr-timeout=N` | `30` | Seconds before the QR overlay auto-hides (0 = never) |
 | `qr_logo_size` | — | `0` | Logo area as % of QR modules (0–30) |
 | `network_interface` | `--remote-interface=NAME` | auto-detect | NIC whose IP is advertised in the QR URL; trusts the named interface even if the OS marks it virtual (e.g. USB ethernet adapters) |
-| `token` | `--remote-token=VALUE` | random per-rotation | Pins the bearer token to a fixed value instead of a random one, so the same `?token=` URL keeps working across app restarts. **Local development only** — a fixed token is not secret-strength and defeats the point of rotation; never set this for a machine reachable beyond your own dev LAN. |
+| `token` | `--remote-token=VALUE` | random per-rotation | Pins the bearer token to a fixed value instead of a random one, so the same `?token=` URL keeps working across app restarts, and so an agent's MCP configuration can hold it. **Local use only** — a fixed token is not secret-strength and defeats the point of rotation; never set this for a machine reachable beyond your own dev LAN. |
 | `min_threads` / `max_threads` | — | `2` / `8` | Jetty thread pool bounds |
 | `animation_broadcast_interval_ms` | — | `100` | SSE flush interval (see Change Events above) |
 
 When `token` is set, `TokenStore.rotate` (called at startup and by the "Rotate Token" action) always (re)sets the token back to the fixed value rather than drawing new randomness — so pressing `R` redisplays the QR code but the URL/token itself doesn't change.
 
-`RemoteConfig.parse` reads the ini first, then lets CLI flags override individual fields (`--no-remote` short-circuits `enabled` to `false` regardless of the ini). When the server is disabled, no port is bound, `QrPhase` is never added to the render phase list, and the `Remote` param-tree node (and its `Rotate Token` action) is never created.
+`RemoteConfig.parse` reads the ini first, then lets CLI flags override individual fields (`--no-remote` short-circuits `enabled` to `false` regardless of the ini). When the server is disabled, no port is bound, `QrPhase` is never added to the render phase list, and the `Remote` param-tree node (and its `Rotate Token` action) is never created. With `ui` off, `QrPhase` is not added either and `/` answers `404`, e.g. a headless agent-only run is `--no-remote-ui`.
 
 ---
 

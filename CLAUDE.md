@@ -33,7 +33,7 @@ The packaged distribution (`installDist`, `distZip`, `distTar`) bundles a trimme
 ./gradlew :app:dependencyUpdates -Drevision=release
 ```
 
-Command-line flags (`Main`, `RemoteConfig`, `DumpConfig`): `--stdin` / `--key-input=<path>` inject key presses from stdin or a named pipe, `--remote-token=` fixes the remote bearer token (`./gradlew run` uses `THIS_IS_A_TEST`), `--remote-port=`, `--remote-interface=`, `--remote-qr-timeout=`, `--no-remote`, and `--dump-params[=<file>]` / `--dump-format=` (`json`, `text`, or `reference` for the `ParamReference` documentation, plus `--dump-live` for live values) write the parameter tree out once `[keys]` is registered, then exit. The start script also takes `--audio-source=<pactl-source>` (default: monitor of the current default sink).
+Command-line flags (`Main`, `RemoteConfig`, `DumpConfig`): `--stdin` / `--key-input=<path>` inject key presses from stdin or a named pipe, `--remote-token=` fixes the remote bearer token (`./gradlew run` uses `THIS_IS_A_TEST`), `--remote-port=`, `--remote-interface=`, `--remote-qr-timeout=`, `--no-remote`, `--no-mcp` (no `/mcp` endpoint), `--no-remote-ui` (no phone UI bundle or QR overlay; API, SSE and MCP stay up), and `--dump-params[=<file>]` / `--dump-format=` (`json`, `text`, or `reference` for the `ParamReference` documentation, plus `--dump-live` for live values) write the parameter tree out once `[keys]` is registered, then exit. The start script also takes `--audio-source=<pactl-source>` (default: monitor of the current default sink).
 
 The `app/src/dist/` directory is the runtime working directory and contains:
 - `cthugha.ini` — configuration file (parsed by ini4j), including `[keys]` key bindings (`KeyBindingConfig`)
@@ -148,7 +148,9 @@ The live parameter tree is auto-saved as the unnamed "current" state: `CurrentSt
 
 ### Remote Control
 
-`RemoteServer` (`remote/`) embeds a Javalin HTTP server that exposes the parameter tree as a REST API under `/api/v1/` (plus palette, image and video library endpoints) and serves a React SPA (built from `:remote-ui`, bundled into the jar under `remote/`). Access is secured with a rotating bearer token stored in `TokenStore` and displayed as a QR code overlay via `QrOverlay`. Server-Sent Events (SSE) via `RemoteEventBroadcaster` push parameter changes to connected browsers. See `docs/REMOTE_CONTROL.md` for the full design spec.
+`RemoteServer` (`remote/`) embeds a Javalin HTTP server that exposes the parameter tree as a REST API under `/api/v1/` (plus palette, image and video library endpoints) and serves a React SPA (built from `:remote-ui`, bundled into the jar under `remote/`; not served, and no QR shown, with `[remote] ui = false`). Access is secured with a rotating bearer token stored in `TokenStore` and displayed as a QR code overlay via `QrOverlay`. Server-Sent Events (SSE) via `RemoteEventBroadcaster` push parameter changes to connected browsers. The REST writes go through `ParamOperations`, shared with MCP, so both validate alike and log each change to the event log. See `docs/REMOTE_CONTROL.md` for the full design spec.
+
+**MCP** (`mcp/`): the same server answers the Model Context Protocol at `/mcp` (off with `[remote] mcp = false`), through the MCP Java SDK's stateless servlet transport (`McpEndpoint`) behind the same bearer token; agents should use a fixed token (`[remote] token`). `McpTools` is a fixed set of path-addressed tools: tree tools (`describe`, `get_params`, `set_value`, `run_action`, `set_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`) and observation tools (`screenshot`, `audio_state`, `events`). `screenshot` is captured by `FrameGrabber` (`display/`) at the end of the screen pass without making the GL thread wait (scaled blit, `glReadPixels` into a pixel-pack buffer, fence polled on later frames, image built and encoded off the GL thread), paired with the `audio_state` (`AudioState`) of that frame. `events` reads `EventLog` (`eventlog/`, `JCthugha.eventLog`): an in-memory ring of the last 1,000 music events (logged by `JCthugha.doRenderCPU()` as `MusicClock` raises each flag), trigger firings and binding errors appearing/clearing (logged by `BindingSystem`), and REST/MCP changes. `CthughaWindow` hands the window side to `RemoteServer` as `AgentServices`.
 
 ### Palette Library
 
@@ -176,6 +178,7 @@ Versions live in `app/build.gradle` and `remote-ui/package.json`.
 | LWJGL | OpenGL / GLFW bindings |
 | JOML | Vector/matrix types for render-core API |
 | Javalin | Embedded HTTP server for remote control |
+| MCP Java SDK (`mcp-core`, `mcp-json-jackson2`) | MCP server for agent control at `/mcp` |
 | Jackson | JSON serialization of parameter tree, screen configs and session state |
 | Nayuki QR Code generator | QR code generation for remote URL |
 | JTransforms | FFT for spectrum analysis |

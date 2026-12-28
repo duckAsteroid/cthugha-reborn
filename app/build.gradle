@@ -27,6 +27,9 @@ dependencies {
 	// Remote control HTTP server
 	implementation 'io.javalin:javalin:6.7.0'
 	implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
+	// MCP server for agent control (servlet Streamable HTTP transport, mounted in Javalin's Jetty)
+	implementation 'io.modelcontextprotocol.sdk:mcp-core:2.2.1'
+	implementation 'io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1'
 	// QR code generation (nayuki, zero deps)
 	implementation 'io.nayuki:qrcodegen:1.8.0'
 

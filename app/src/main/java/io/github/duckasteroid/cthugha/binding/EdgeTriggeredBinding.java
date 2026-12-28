@@ -72,12 +72,14 @@ public final class EdgeTriggeredBinding extends Binding {
         Optional<Node> resolved = resolveTarget();
         if (resolved.isEmpty()) {
             setStatus("Target not found: " + target.getValue());
+            logFiring("failed", null, status.getValue());
             return;
         }
         Node node = resolved.get();
         if (node instanceof Action a) {
             setStatus("OK");
             a.execute(actionContext);
+            logFiring("ran", null, null);
             return;
         }
         ParamValues.ApplyResult result = ParamValues.applyText(node, value.getValue());
@@ -87,6 +89,25 @@ public final class EdgeTriggeredBinding extends Binding {
             case OUT_OF_RANGE -> setStatus("Value out of range for " + target.getValue() + ": " + value.getValue());
             case PARSE_ERROR -> setStatus("Invalid value for " + target.getValue() + ": \"" + value.getValue() + "\"");
         }
+        if (result == ParamValues.ApplyResult.OK) {
+            logFiring("set", value.getValue(), null);
+        } else {
+            logFiring("failed", value.getValue(), status.getValue());
+        }
+    }
+
+    /** Records this firing in the event log: {@code ran} (an action), {@code set} (a value) or {@code failed}. */
+    private void logFiring(String result, String appliedValue, String reason) {
+        var log = eventLog;
+        if (log != null) {
+            log.log("trigger", "binding", getName(), "target", target.getValue(),
+                    "result", result, "value", appliedValue, "reason", reason);
+        }
+    }
+
+    @Override
+    protected String currentError() {
+        return condition.getLastCompileError();
     }
 
     private void setStatus(String s) {

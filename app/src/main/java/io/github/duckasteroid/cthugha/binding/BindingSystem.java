@@ -1,6 +1,7 @@
 package io.github.duckasteroid.cthugha.binding;
 
 import com.asteroid.duck.opengl.util.timer.Clock;
+import io.github.duckasteroid.cthugha.eventlog.EventLog;
 import io.github.duckasteroid.cthugha.params.AbstractValue;
 import io.github.duckasteroid.cthugha.params.DynamicChildList;
 import io.github.duckasteroid.cthugha.params.Node;
@@ -55,6 +56,7 @@ public class BindingSystem extends ParamNode implements DynamicChildList {
     private volatile Node root;
     private volatile ActionContext actionContext;
     private volatile Runnable onTreeChanged = () -> {};
+    private volatile EventLog eventLog;
 
     public BindingSystem() {
         super("Bindings");
@@ -125,7 +127,14 @@ public class BindingSystem extends ParamNode implements DynamicChildList {
         }
     }
 
+    /** Attaches the log that trigger firings and binding errors appearing/clearing are written to. */
+    public void setEventLog(EventLog log) {
+        this.eventLog = log;
+        bindings.forEach(b -> b.eventLog = log);
+    }
+
     private void register(Binding binding) {
+        binding.eventLog = eventLog;
         bindings.add(binding);
         addChild(binding);
         if (clock != null) {
@@ -189,7 +198,10 @@ public class BindingSystem extends ParamNode implements DynamicChildList {
     /** Advances all active bindings by one frame. Call once per frame from the render loop. */
     public void tick() {
         if (!enabled.value) return;
-        bindings.forEach(Binding::tick);
+        for (Binding b : bindings) {
+            b.tick();
+            b.logErrorChange();
+        }
     }
 
     /** Registers a callback invoked whenever a binding is added or removed. */

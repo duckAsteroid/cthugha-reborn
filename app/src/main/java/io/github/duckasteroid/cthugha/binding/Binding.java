@@ -1,6 +1,7 @@
 package io.github.duckasteroid.cthugha.binding;
 
 import com.asteroid.duck.opengl.util.timer.Clock;
+import io.github.duckasteroid.cthugha.eventlog.EventLog;
 import io.github.duckasteroid.cthugha.params.Node;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.action.ActionContext;
@@ -44,6 +45,10 @@ public abstract class Binding extends ParamNode {
     protected volatile Clock clock;
     protected volatile Node root;
     protected volatile ActionContext actionContext;
+    /** Where trigger firings are recorded; null when no log is attached. */
+    protected volatile EventLog eventLog;
+    /** The error last written to {@link #eventLog}, so only appearing/clearing is logged. */
+    private String loggedError;
     /** Last-resolved {@link #target} path and its segments, swapped as one unit (any thread may resolve). */
     private volatile SplitPath splitPath;
 
@@ -91,6 +96,20 @@ public abstract class Binding extends ParamNode {
             splitPath = split;
         }
         return r.getChild(split.segments());
+    }
+
+    /** The binding's current error (e.g. a compile error), or null when it has none. */
+    protected abstract String currentError();
+
+    /** Logs {@link #currentError()} to {@link #eventLog} if it has appeared, changed or cleared. */
+    void logErrorChange() {
+        EventLog log = eventLog;
+        if (log == null) return;
+        String error = currentError();
+        if (java.util.Objects.equals(error, loggedError)) return;
+        loggedError = error;
+        log.log("binding_error", "binding", getName(), "target", target.getValue(),
+                "error", error, "cleared", error == null ? Boolean.TRUE : null);
     }
 
     /** Subclass hook: called once clock/root/actionContext become available — compile the script. */
