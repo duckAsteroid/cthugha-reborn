@@ -27,6 +27,16 @@ _None._
 
 - [18 MCP interface for agent control and scripting](18-mcp-interface-for-agent-control-and-scripting.md)
 
+## Known problems with the current simulated source
+
+Observed: with "Simulated: Middle C (panned)" selected, the waves go quiet (flat) after a short time. Not yet reproduced or confirmed; from reading render-core 1.2.0-RC1's `util.audio.simulated` sources, likely causes are:
+
+- **Very low level.** `SimulatedSources.middleC` uses `Waveform.MIDDLE_C.amplify(100)` on a 16-bit scale (±32767), about −50 dBFS, so the tone is barely above silence to begin with.
+- **Samples are dropped and their timing restarts on each read.** `SimulatedAudioLine.read` computes how many samples are due from `now - lastRead`, then generates them starting at `now` rather than at `lastRead`, and sets `lastRead = now + samplesRead × period`. `AudioReader` reads at most `CHUNK_SIZE` (64 bytes, 16 stereo frames) per call, and the clock it samples (`ctx.getClock()`) only advances once per displayed frame. So each frame likely delivers one 16-frame chunk (about 960 frames per second at 60 Hz instead of 48,000), after which `lastRead` is ahead of `now` and `available()` reports nothing until the next frame. Each chunk also starts at a new time, so the waveform is discontinuous.
+- **Panned to silence half the time per channel.** `OscillatingStereoPositioner.fullScale(1.0)` sweeps hard left to hard right at 1 Hz, so each channel fades fully out once a second. This is expected, but it adds to the impression of a quiet signal.
+
+The controllable feed built here must deliver a continuous, full-rate signal at a sensible level: generate from `lastRead` onwards (not from `now`), be paced by wall-clock time rather than the once-per-frame render clock, and default to a level the waves and analysers respond to. Whether that is fixed in render-core's `SimulatedAudioLine` or worked around in the app is part of Q6.
+
 ## Open questions
 
 - **Q1** Which controls does the simulated feed offer: a tone (frequency, amplitude, waveform), a tempo-locked kick/percussion pattern (BPM, bar pattern), noise level, or a richer layered "song" with bass, kick and lead that can be switched on and off?
