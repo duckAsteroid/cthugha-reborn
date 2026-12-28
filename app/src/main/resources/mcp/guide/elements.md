@@ -49,4 +49,7 @@ frames per chapter.
 
 `Quotes/Quote` shows a quote from the library for `Quotes/Duration` seconds; `Quotes/Custom/Text`,
 `Quotes/Custom/Author` and `Quotes/Custom/Show` show your own words. OVERLAY by default; BUFFER
-melts the text into the flame.
+melts the text into the flame. The quote is centred on screen and `Quotes/Transform` turns and
+scales it about its centre, in the same screen units as any element; `Quotes/Pivot On` picks
+BLOCK (quote and attribution together, the default) or QUOTE (the quote line alone). A long
+quote is one line and may run off the edges at Zoom 1: lower `Quotes/Transform/Zoom` to fit it.

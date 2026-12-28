@@ -371,6 +371,20 @@ from `Index Low` to `Index High`.
 This keeps the `RenderPhase` interface clean: no phase ever holds a reference to
 `renderFBO` directly.
 
+**Placement and transform.** `QuoteLayout` lays the quote and its attribution out in text
+space (the `StringRenderer`'s pixel space, y down, the quote's baseline at the origin): each
+line's box from its glyphs, and the attribution a third of the quote's font height above or
+below the quote (`[Quotes] attr_position`), aligned left, centre or right with it
+(`attr_align`). `Quotes/Pivot On` picks the pivot box: `BLOCK` (the default), the quote and
+attribution together, or `QUOTE`, the quote line alone. That box's centre sits at the screen
+centre and is what `Quotes/Transform` turns and scales about. The transform is composed in NDC
+like every other element's (`TransformParams.applyTo`), so Pivot and Translation are in screen
+units, with (0,0) the screen centre and ±1 the edges, and the 3-D Turn, Tip and packages turn
+the quote in depth at its normal size. Each renderer's model matrix is
+`projection⁻¹ · T · L`: `L` maps text space to NDC at the pixel scale of the orthographic
+projection the renderer froze at init, centred on the pivot box, and `projection⁻¹` cancels
+that projection. A quote wider than the screen runs off both edges at Zoom 1.
+
 ---
 
 ## VideoPhase in detail

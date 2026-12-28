@@ -30,7 +30,7 @@ class QuotePhaseTest {
     @Test
     void registerActionsAddsFourEntries() {
         long count = group.getChildren().count();
-        assertEquals(6, count, "Toggle Quote Mode, Mode, Index Low, Index High, Transform, Duration");
+        assertEquals(7, count, "Toggle Quote Mode, Mode, Index Low, Index High, Transform, Pivot On, Duration");
     }
 
     @Test
@@ -48,6 +48,12 @@ class QuotePhaseTest {
     void transformNodeRegistered() {
         assertTrue(group.getChild("Transform").isPresent());
         assertSame(phase.transform, group.getChild("Transform").orElseThrow());
+    }
+
+    @Test
+    void pivotOnNodeRegisteredDefaultingToBlock() {
+        assertSame(phase.pivotOn, group.getChild("Pivot On").orElseThrow());
+        assertEquals(QuotePivot.BLOCK, phase.pivotOn.getEnumeration());
     }
 
     @Test

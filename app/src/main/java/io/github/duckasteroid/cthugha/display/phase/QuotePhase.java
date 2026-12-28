@@ -20,6 +20,7 @@ import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.action.AbstractAction;
 import io.github.duckasteroid.cthugha.params.transform.TransformParams;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
+import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 import io.github.duckasteroid.cthugha.quote.Constants;
 import io.github.duckasteroid.cthugha.quote.Quote;
 import org.joml.Matrix4f;
@@ -28,6 +29,7 @@ import org.joml.Vector4f;
 import java.awt.Font;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
 
 import static org.lwjgl.opengl.GL11.*;
 import static org.lwjgl.opengl.GL30.GL_FRAMEBUFFER;
@@ -56,10 +58,13 @@ public class QuotePhase implements RenderPhase {
     /** Palette range the baked text's luma maps onto (white text = Index High). */
     public final IndexRange indexRange = new IndexRange();
 
-    // Shared rigid transform applied to both the quote and its attribution, pivoting around the
-    // quote's own computed anchor position (see updateLayout()/applyTransform()). Animatable via
-    // the existing animation system, same as wave renderer transforms.
+    // Shared rigid transform applied to both the quote and its attribution, composed in NDC like
+    // every other element's and pivoting about the centre of pivotOn's box (see applyTransform()).
     public final TransformParams transform = new TransformParams("Transform");
+
+    /** What the transform pivots on, and what sits centred on screen. */
+    public final EnumParameter<QuotePivot> pivotOn =
+            new EnumParameter<>("Pivot On", Arrays.asList(QuotePivot.values()), QuotePivot.BLOCK);
 
     /** How long a newly shown quote stays on screen before expiring, in seconds. */
     public final DoubleParameter duration = new DoubleParameter("Duration", 1.0, 60.0,
@@ -74,11 +79,11 @@ public class QuotePhase implements RenderPhase {
     private String attrPosition;
     private String attrAlign;
 
-    // Auto-computed layout: quote anchor position (pixels) and the attribution's offset relative
-    // to that anchor. Recomputed only when the quote text changes; the shared transform above is
-    // re-applied every frame on top of this fixed anchor/offset pair.
-    private float quoteX;
-    private float quoteY;
+    // Layout in text space (pixels, y down, the quote's baseline datum at the origin): the quote's
+    // box, and the attribution's origin and box. Recomputed only when the quote text changes; the
+    // shared transform above is re-applied every frame on top of it.
+    private QuoteLayout.Box quoteBox = QuoteLayout.Box.EMPTY;
+    private QuoteLayout.Box attrBox = QuoteLayout.Box.EMPTY;
     private float attrOffsetX;
     private float attrOffsetY;
 
@@ -87,14 +92,10 @@ public class QuotePhase implements RenderPhase {
     private FrameBuffer textFBO;
     private TextureBakeRenderer textBaker;
 
-    // The window size in effect when the renderers were initialised — the size baked into their
-    // frozen GL projection matrix (StringRenderer sets its `projection` uniform once at init and
-    // never refreshes it on resize). quoteX/quoteY must stay expressed in *this* coordinate space,
-    // not the live window size, otherwise they drift out of sync with the frozen projection as the
-    // window is resized: the GL viewport stretch already re-maps this fixed coordinate space onto
-    // whatever the current window size is, so no resize-time recomputation is needed at all.
-    private int refWidth;
-    private int refHeight;
+    // The orthographic pixel projection the renderers froze at init (StringRenderer sets its
+    // `projection` uniform once and never refreshes it). The model matrices cancel exactly this
+    // projection, so the text is placed in NDC whatever the window has since been resized to.
+    private Matrix4f projection;
 
     public QuotePhase(JCthugha cthugha) {
         this.cthugha = cthugha;
@@ -103,8 +104,7 @@ public class QuotePhase implements RenderPhase {
     @Override
     public void init(RenderContext ctx) throws IOException {
         java.awt.Rectangle win = ctx.getWindow();
-        refWidth = win.width;
-        refHeight = win.height;
+        projection = new Matrix4f(ctx.ortho());
         FontTexture quoteFont = makeFontTexture("quote", "Serif", Font.ITALIC, Constants.DEFAULT_QUOTE_SIZE, win.height);
         FontTexture attrFont  = makeFontTexture("attr",  "Serif", Font.PLAIN,  Constants.DEFAULT_ATTR_SIZE,  win.height);
         attrPosition = CFG.getConfig(Constants.SECTION, Constants.KEY_ATTR_POSITION, "below");
@@ -204,8 +204,15 @@ public class QuotePhase implements RenderPhase {
         indexRange.addTo(generalGroup, mode);
 
         transform.withDescription("Spin, scale, or skew the quote and its attribution together as "
-                + "a single rigid unit, pivoting around the quote's own auto-computed position.");
+                + "a single rigid unit. The quote is centred on screen, and Pivot (0,0) is the centre "
+                + "of what Pivot On names; Pivot and Translation are in screen units as on every "
+                + "other element, (0,0) the screen centre and ±1 the edges.");
         generalGroup.addChild(transform);
+
+        pivotOn.withDescription("What sits centred on screen and the transform turns and scales "
+                + "about: BLOCK is the quote and its attribution together, QUOTE the quote line alone "
+                + "(the attribution then swings round it). The same when there is no attribution.");
+        generalGroup.addChild(pivotOn);
 
         duration.withDescription("How long a quote stays on screen before disappearing, in seconds.");
         generalGroup.addChild(duration);
@@ -229,11 +236,10 @@ public class QuotePhase implements RenderPhase {
     }
 
     /**
-     * Recomputes the quote's anchor position and the attribution's offset relative to that
-     * anchor, from the reference window size ({@link #refWidth}/{@link #refHeight}) and text
-     * metrics. Does not touch the renderers' transforms — that happens every frame in
-     * {@link #applyTransform(RenderContext)} so the shared, animatable {@link #transform} is honoured even
-     * when the quote text itself hasn't changed.
+     * Recomputes the quote's box and the attribution's origin and box in text space, from the
+     * text metrics. Does not touch the renderers' transforms — that happens every frame in
+     * {@link #applyTransform(RenderContext)} so the shared, animatable {@link #transform} is
+     * honoured even when the quote text itself hasn't changed.
      */
     private void updateLayout(Quote quote) {
         String quoteText = quote.quote();
@@ -242,48 +248,34 @@ public class QuotePhase implements RenderPhase {
         quoteRenderer.setText(quoteText);
         if (hasAttribution) attrRenderer.setText(attrText); // not drawn otherwise
 
-        FontTexture attrFont  = attrRenderer.getFontTexture();
         FontTexture quoteFont = quoteRenderer.getFontTexture();
-        float quoteW = quoteFont.getWidth(quoteText);
-
-        quoteX = (refWidth - quoteW) / 2.0f;
-        quoteY = refHeight / 2.0f;
-
-        int gap = quoteFont.getFontHeight() / 3;
-
-        // Attribution offset relative to the quote anchor (not an absolute position) so it can be
-        // applied *after* the shared transform below and move rigidly with the quote.
-        if ("above".equalsIgnoreCase(attrPosition)) {
-            attrOffsetY = -attrFont.getFontHeight() - gap;
+        quoteBox = QuoteLayout.lineBounds(quoteFont, quoteText);
+        if (hasAttribution) {
+            QuoteLayout.Box attrLine = QuoteLayout.lineBounds(attrRenderer.getFontTexture(), attrText);
+            float gap = quoteFont.getFontHeight() / 3f;
+            float[] offset = QuoteLayout.attributionOffset(quoteBox, attrLine, gap, attrPosition, attrAlign);
+            attrOffsetX = offset[0];
+            attrOffsetY = offset[1];
+            attrBox = attrLine.translate(attrOffsetX, attrOffsetY);
         } else {
-            attrOffsetY = quoteFont.getHeight(quoteText) + gap;
+            attrOffsetX = 0f;
+            attrOffsetY = 0f;
+            attrBox = QuoteLayout.Box.EMPTY;
         }
-
-        attrOffsetX = switch (attrAlign.toLowerCase()) {
-            case "center" -> (quoteW - attrFont.getWidth(attrText)) / 2.0f;
-            case "right"  -> quoteW - attrFont.getWidth(attrText);
-            default       -> 0.0f;
-        };
     }
 
     /**
-     * Applies the shared {@link #transform} to both renderers as a single rigid unit, pivoting
-     * around the quote's own anchor position ({@link #quoteX}, {@link #quoteY}).
-     * <p>
-     * The anchor translate is applied first (establishing the pivot as the new local origin),
-     * then {@code transform}'s scale/shear/rotate are composed on top of it — so they act in the
-     * quote's local space and the quote's own origin never moves. The attribution's position is
-     * then a further local-space translate by its quote-relative offset on top of that same
-     * composed matrix, so it rotates/scales/shears together with the quote around the identical
-     * pivot rather than computing its own absolute, independent placement.
+     * Applies the shared {@link #transform}, composed in NDC, to both renderers as a single rigid
+     * unit: the box {@link #pivotOn} names is centred on screen and is what the transform turns
+     * and scales about, and the attribution keeps its place relative to the quote.
      */
     private void applyTransform(RenderContext ctx) {
-        Matrix4f quoteModel = transform.applyTo(
-                new Matrix4f().translate(quoteX, quoteY, 0.0f), PhaseConfig.aspect(ctx));
-        quoteRenderer.setTransform(quoteModel);
-
-        Matrix4f attrModel = new Matrix4f(quoteModel).translate(attrOffsetX, attrOffsetY, 0.0f);
-        attrRenderer.setTransform(attrModel);
+        QuoteLayout.Box pivot = hasAttribution && pivotOn.getEnumeration() == QuotePivot.BLOCK
+                ? quoteBox.union(attrBox)
+                : quoteBox;
+        Matrix4f ndc = transform.applyTo(new Matrix4f(), PhaseConfig.aspect(ctx));
+        quoteRenderer.setTransform(QuoteLayout.model(projection, ndc, pivot, 0f, 0f));
+        attrRenderer.setTransform(QuoteLayout.model(projection, ndc, pivot, attrOffsetX, attrOffsetY));
     }
 
     private static FontTexture makeFontTexture(String prefix, String defaultName,
