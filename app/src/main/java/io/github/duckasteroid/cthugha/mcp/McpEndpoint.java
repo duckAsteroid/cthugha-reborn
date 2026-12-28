@@ -1,6 +1,8 @@
 package io.github.duckasteroid.cthugha.mcp;
 
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 import io.github.duckasteroid.cthugha.remote.TokenStore;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpStatelessSyncServer;
@@ -14,6 +16,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.util.Map;
 
 /**
  * The MCP server, served at {@link #PATH} on the remote server's Jetty: the MCP Java SDK's
@@ -24,12 +27,16 @@ import java.io.IOException;
 public final class McpEndpoint {
 
     public static final String PATH = "/mcp";
+    /** Transport-context key holding the calling client's name (see {@link Invoker#clientName}). */
+    static final String CLIENT_KEY = "client";
 
     private static final String INSTRUCTIONS = "Controls the Cthugha Reborn music visualiser. Call "
             + "describe first: it lists every parameter path with its type, range and description, and "
             + "templates for creating waves and animation packages. Change things with set_value, "
             + "run_action, set_animation and add_trigger; check the result with screenshot, audio_state "
-            + "and events.";
+            + "and events. When running an action, pass agent naming yourself (e.g. your model) so a config "
+            + "you save says who made it; describe a saved config by setting Configs/Save Notes before "
+            + "running Configs/Save.";
 
     private final HttpServletStatelessServerTransport transport;
     private final McpStatelessSyncServer server;
@@ -40,6 +47,8 @@ public final class McpEndpoint {
         this.transport = HttpServletStatelessServerTransport.builder()
                 .jsonMapper(json)
                 .messageEndpoint(PATH)
+                .contextExtractor(req -> McpTransportContext.create(Map.of(CLIENT_KEY,
+                        Invoker.clientName(req.getHeader(Invoker.CLIENT_HEADER), req.getHeader("User-Agent")))))
                 .build();
         this.server = McpServer.sync(transport)
                 .serverInfo("cthugha-reborn", version)

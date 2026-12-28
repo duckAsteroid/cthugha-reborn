@@ -4,6 +4,7 @@ import io.github.duckasteroid.cthugha.params.Node;
 import io.github.duckasteroid.cthugha.params.ParamValues;
 import io.github.duckasteroid.cthugha.params.UiHint;
 import io.github.duckasteroid.cthugha.params.action.Action;
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 import io.github.duckasteroid.cthugha.params.values.StringParameter;
 
@@ -78,7 +79,7 @@ public final class EdgeTriggeredBinding extends Binding {
         Node node = resolved.get();
         if (node instanceof Action a) {
             setStatus("OK");
-            a.execute(actionContext);
+            a.execute(actionContext.withInvoker(Invoker.trigger(getName())));
             logFiring("ran", null, null);
             return;
         }

@@ -8,6 +8,7 @@ import io.github.duckasteroid.cthugha.eventlog.EventLog;
 import io.github.duckasteroid.cthugha.params.ContainerNode;
 import io.github.duckasteroid.cthugha.params.action.AbstractAction;
 import io.github.duckasteroid.cthugha.params.action.ActionContext;
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 import io.github.duckasteroid.cthugha.params.values.DoubleParameter;
 import io.github.duckasteroid.cthugha.params.values.StringParameter;
 import io.github.duckasteroid.cthugha.remote.RemoteConfig;
@@ -48,6 +49,7 @@ class McpEndpointTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final HttpClient http = HttpClient.newHttpClient();
     private final AtomicBoolean pinged = new AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicReference<Invoker> invoker = new java.util.concurrent.atomic.AtomicReference<>();
     private final AtomicInteger captures = new AtomicInteger();
     private DoubleParameter amplitude;
     private EventLog eventLog;
@@ -61,7 +63,10 @@ class McpEndpointTest {
         amplitude = new DoubleParameter("Amplitude", 0, 10, 2.0);
         root.addChild(amplitude);
         root.addChild(new StringParameter("Quote", "hello"));
-        root.addChild(new AbstractAction("Ping", ctx -> pinged.set(true)));
+        root.addChild(new AbstractAction("Ping", ctx -> {
+            pinged.set(true);
+            invoker.set(ctx.invoker());
+        }));
         ActionContext actionContext = new ActionContext() {
             @Override public void notify(String message) { }
             @Override public Random rng() { return new Random(1); }
@@ -112,12 +117,15 @@ class McpEndpointTest {
         server.stop();
     }
 
+    private String clientHeader;
+
     private HttpResponse<String> post(String body, String token) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + "/mcp"))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json, text/event-stream")
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (token != null) b.header("Authorization", "Bearer " + token);
+        if (clientHeader != null) b.header(Invoker.CLIENT_HEADER, clientHeader);
         return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -161,6 +169,25 @@ class McpEndpointTest {
         assertEquals(404, get("/").statusCode());
         assertEquals(200, get("/api/v1/params/Amplitude").statusCode());
         assertFalse(call("set_value", Map.of("path", "Amplitude", "value", 1)).path("isError").asBoolean());
+    }
+
+    @Test
+    void actionsKnowWhoRanThem() throws Exception {
+        clientHeader = "claude-code";
+        call("run_action", Map.of("path", "Ping"));
+        assertEquals(new Invoker("mcp", "claude-code", null, null), invoker.get());
+        call("run_action", Map.of("path", "Ping", "agent", "Claude Opus 5.5"));
+        assertEquals(new Invoker("mcp", "claude-code", "Claude Opus 5.5", null), invoker.get());
+
+        http.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/params/Ping/execute"))
+                .header("Authorization", "Bearer " + TOKEN).header(Invoker.CLIENT_HEADER, "remote-ui")
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(new Invoker("rest", "remote-ui", null, null), invoker.get());
+
+        http.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/params/Ping/execute"))
+                .header("Authorization", "Bearer " + TOKEN).header("User-Agent", "my-script/1")
+                .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals("my-script/1", invoker.get().client(), "without the header, the User-Agent names the client");
     }
 
     @Test

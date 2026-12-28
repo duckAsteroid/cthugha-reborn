@@ -111,6 +111,19 @@ public final class UiHint {
     public static final String CODE_EDITOR = "CODE_EDITOR";
 
     /**
+     * Value for {@link #CONTROL_TYPE} on a {@code StringNode}: a multi-line, wrapping text box
+     * for prose (a paragraph or more, e.g. a saved config's notes), committed when it loses focus.
+     * Line breaks are kept.
+     */
+    public static final String TEXT_AREA = "TEXT_AREA";
+
+    /**
+     * Set to {@code "true"} on a container to show its {@code description} as a one-line subtitle
+     * under its name (e.g. who saved a config, and when) instead of hiding it.
+     */
+    public static final String SUBTITLE = "subtitle";
+
+    /**
      * Value for {@link #CONTROL_TYPE} on an {@code XYParam} container: renders its
      * {@code X}/{@code Y} children as a single draggable point on a 2-D pad (a rectangle
      * shaped like the render buffer, with a crosshair marking the current position) instead

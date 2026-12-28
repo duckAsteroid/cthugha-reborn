@@ -11,6 +11,7 @@ import io.github.duckasteroid.cthugha.params.Node;
 import io.github.duckasteroid.cthugha.reference.ParamReference;
 import io.github.duckasteroid.cthugha.remote.ParamOperations;
 import io.github.duckasteroid.cthugha.remote.ParamSerializer;
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -107,9 +108,13 @@ public final class McpTools {
                         prop("value", null, "The new value: a number, boolean or string.")),
                 (ctx, args) -> result(ops.setValue(str(args, "path"), valueText(args.get("value"))))));
         specs.add(tool("run_action",
-                "Runs an action, e.g. \"Images/Flash White\" or, after setting \"Wave/New Type\", \"Wave/New Wave\".",
-                schema(required("path"), prop("path", "string", "The action's path.")),
-                (ctx, args) -> result(ops.runAction(str(args, "path")))));
+                "Runs an action, e.g. \"Images/Flash White\" or, after setting \"Wave/New Type\", \"Wave/New Wave\". "
+                        + "Pass agent to say who you are: it is recorded as who ran the action, e.g. on a "
+                        + "config saved with \"Configs/Save\".",
+                schema(required("path"), prop("path", "string", "The action's path."),
+                        prop("agent", "string", "Who is running it, e.g. your model name or role "
+                                + "(\"Claude Opus 5.5\").")),
+                (ctx, args) -> result(ops.runAction(str(args, "path"), client(ctx), str(args, "agent")))));
         specs.add(tool("set_animation",
                 "Drives a numeric parameter with a continuous script evaluated every frame, clamped to 0..1 "
                         + "of its range, e.g. \"sine(0.05)\" or \"music.intensity()\". Creates the animation, "
@@ -258,6 +263,12 @@ public final class McpTools {
         out.put("missed", page.missed());
         out.put("events", page.events().stream().map(EventLog.Entry::toMap).toList());
         return json(out);
+    }
+
+    /** The calling client's name, put in the transport context by {@link McpEndpoint}. */
+    private static String client(Object ctx) {
+        Object client = ctx instanceof McpTransportContext tc ? tc.get(McpEndpoint.CLIENT_KEY) : null;
+        return client == null ? "unknown" : client.toString();
     }
 
     // ---------------------------------------------------------------------------------------------

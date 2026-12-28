@@ -132,6 +132,32 @@ export function StringLeaf({ path, node }: StringLeafProps) {
     );
   }
 
+  if (node.uiHints?.['control-type'] === 'TEXT_AREA') {
+    return (
+      <div className="flex flex-col gap-1.5 py-2 px-3 rounded-lg bg-neutral-900/50">
+        <div className="flex items-center gap-1.5">
+          <span className="text-sm text-neutral-300 font-medium">{node.name}</span>
+          {isDirty && (
+            <span className="w-2 h-2 rounded-full bg-orange-400 shrink-0" aria-label="unsaved changes" />
+          )}
+          {node.description && (
+            <InfoButton className="ml-auto" open={showInfo} onToggle={() => setShowInfo(v => !v)} />
+          )}
+        </div>
+        {showInfo && node.description && (
+          <p className="text-xs text-neutral-400 px-0.5">{node.description}</p>
+        )}
+        <textarea
+          value={localValue}
+          onChange={(e) => setLocalValue(e.target.value)}
+          onBlur={() => { if (isDirty) commit(localValue); }}
+          rows={4}
+          className="w-full bg-neutral-800 border border-neutral-600 rounded px-2 py-1.5 text-sm text-neutral-200 placeholder-neutral-500 focus:outline-none focus:ring-2 focus:ring-phosphor resize-y whitespace-pre-wrap"
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-1.5 py-2 px-3 rounded-lg bg-neutral-900/50">
       <div className="flex items-center gap-1.5">

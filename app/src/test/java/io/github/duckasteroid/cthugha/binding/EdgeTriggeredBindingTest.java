@@ -107,4 +107,19 @@ class EdgeTriggeredBindingTest {
         assertTrue(binding.status.getValue().startsWith("Target not found"));
         assertEquals(0, root.fired.get());
     }
+
+    @Test
+    void runsItsActionNamingItselfAsTheInvoker() {
+        java.util.concurrent.atomic.AtomicReference<io.github.duckasteroid.cthugha.params.action.Invoker> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        Root root = new Root();
+        root.addChild(new AbstractAction("Who", ctx -> seen.set(ctx.invoker())));
+        EdgeTriggeredBinding binding = new EdgeTriggeredBinding("Trigger 7", "true", "Who", 0.0, "",
+                new HashMap<>());
+        binding.init(new MutableClock(), root, CTX);
+
+        binding.tick();
+
+        assertEquals(io.github.duckasteroid.cthugha.params.action.Invoker.trigger("Trigger 7"), seen.get());
+    }
 }

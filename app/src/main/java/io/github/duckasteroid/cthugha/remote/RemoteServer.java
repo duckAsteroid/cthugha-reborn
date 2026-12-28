@@ -26,6 +26,7 @@ import io.github.duckasteroid.cthugha.video.VideoLibrary;
 import io.github.duckasteroid.cthugha.params.ParamNode;
 import io.github.duckasteroid.cthugha.params.AbstractValue;
 import io.github.duckasteroid.cthugha.params.action.ActionContext;
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 import io.github.duckasteroid.cthugha.params.Node;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -360,7 +361,8 @@ public class RemoteServer {
                 return;
             }
             if (fullPath.endsWith("/execute")) {
-                ParamOperations.Result r = ops.runAction(fullPath.substring(0, fullPath.length() - "/execute".length()));
+                String client = Invoker.clientName(ctx.header(Invoker.CLIENT_HEADER), ctx.userAgent());
+                ParamOperations.Result r = ops.runAction(fullPath.substring(0, fullPath.length() - "/execute".length()), client, null);
                 if (r.isOk()) ctx.json("{}"); else respond(ctx, r);
                 return;
             }

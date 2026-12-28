@@ -35,6 +35,7 @@ public class ScreenConfigLibraryNode extends ParamNode {
     private final ScreenConfigStore store;
     private final Node treeRoot;
     private final StringParameter saveName;
+    private final StringParameter saveNotes;
     private final AbstractAction saveAction;
 
     /**
@@ -60,6 +61,12 @@ public class ScreenConfigLibraryNode extends ParamNode {
         saveName.withNoPersist();
         saveName.withDescription("Name to save the current whole-tree state under. If left "
             + "blank, a timestamped name is generated.");
+        saveNotes = new StringParameter("Save Notes", "");
+        saveNotes.withNoPersist();
+        saveNotes.withUiHint(UiHint.CONTROL_TYPE, UiHint.TEXT_AREA);
+        saveNotes.withDescription("Notes to save with the config, a paragraph or more describing "
+            + "the look and what it suits; cleared once saved. Left blank when overwriting, the "
+            + "existing config's notes are kept.");
         saveAction = buildSaveAction();
 
         refresh();
@@ -78,6 +85,7 @@ public class ScreenConfigLibraryNode extends ParamNode {
             addChild(new ScreenConfigNode(config, store, treeRoot, this::refresh));
         }
         addChild(saveName);
+        addChild(saveNotes);
         addChild(saveAction);
         onTreeChanged.run();
     }
@@ -94,9 +102,10 @@ public class ScreenConfigLibraryNode extends ParamNode {
             // pending (see the catch block).
             boolean confirmedOverwrite = name.equals(pendingOverwriteName);
             try {
-                store.save(name, treeRoot, confirmedOverwrite);
+                store.save(name, treeRoot, confirmedOverwrite, ctx.invoker(), saveNotes.getValue());
                 pendingOverwriteName = null;
                 saveName.setValue("");
+                saveNotes.setValue("");
                 refresh();
                 ctx.notify("saved: " + name);
             } catch (ScreenConfigStore.ConfigAlreadyExistsException e) {

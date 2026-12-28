@@ -6,6 +6,7 @@ import io.github.duckasteroid.cthugha.config.Config;
 import io.github.duckasteroid.cthugha.params.AbstractValue;
 import io.github.duckasteroid.cthugha.params.NodeType;
 import io.github.duckasteroid.cthugha.params.action.Action;
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 import io.github.duckasteroid.cthugha.params.action.ActionContext;
 import io.github.duckasteroid.cthugha.params.Node;
 import org.ini4j.Profile;
@@ -72,7 +73,8 @@ public class KeyBindingConfig {
                     return;
                 }
                 Node target = nodeOpt.get();
-                kr.registerKeyAction(combo, () -> dispatch(target), nodePath.trim());
+                String key = keySpec.trim();
+                kr.registerKeyAction(combo, () -> dispatch(target, key), nodePath.trim());
                 LOG.debug("[keys] {} → {}", keySpec.trim(), nodePath.trim());
             } catch (Exception e) {
                 LOG.warn("[keys] '{}' → '{}': {}", keySpec, nodePath, e.getMessage());
@@ -80,9 +82,9 @@ public class KeyBindingConfig {
         });
     }
 
-    private void dispatch(Node node) {
+    private void dispatch(Node node, String key) {
         if (node instanceof Action a) {
-            a.execute(actionContext);
+            a.execute(actionContext.withInvoker(Invoker.key(key)));
         } else if (node.getNodeType() == NodeType.BOOLEAN) {
             AbstractValue v = (AbstractValue) node;
             v.setValue(v.getValue().doubleValue() >= 0.5 ? 0 : 1);

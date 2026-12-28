@@ -3,6 +3,7 @@ package io.github.duckasteroid.cthugha.screenconfig;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.duckasteroid.cthugha.params.DynamicChildList;
 import io.github.duckasteroid.cthugha.params.Node;
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 import io.github.duckasteroid.cthugha.tab.TabParams;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,6 +12,8 @@ import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -38,9 +41,16 @@ public class ScreenConfigStore {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final Path root;
+    private final Clock clock;
 
     public ScreenConfigStore(Path root) {
+        this(root, Clock.systemUTC());
+    }
+
+    /** Test constructor: the clock that stamps {@code created}/{@code saved}. */
+    public ScreenConfigStore(Path root, Clock clock) {
         this.root = root;
+        this.clock = clock;
     }
 
     /**
@@ -84,13 +94,32 @@ public class ScreenConfigStore {
      *                  once they've confirmed.
      */
     public void save(String displayName, Node treeRoot, boolean overwrite) throws IOException {
+        save(displayName, treeRoot, overwrite, Invoker.UNKNOWN, null);
+    }
+
+    /**
+     * As {@link #save(String, Node, boolean)}, recording {@code by} as the saver and
+     * {@code notes} as the config's description: the config's {@code saved} attribution is set
+     * to now and {@code by}; {@code created} is the same for a new config, and is carried over
+     * from the file an overwrite replaces (left null if that file had none, e.g. one saved before
+     * attribution existed). Blank {@code notes} on an overwrite keep the replaced file's notes.
+     */
+    public void save(String displayName, Node treeRoot, boolean overwrite, Invoker by, String notes)
+            throws IOException {
         Path file = fileFor(displayName);
-        if (!overwrite && Files.exists(file)) {
+        boolean exists = Files.exists(file);
+        if (!overwrite && exists) {
             throw new ConfigAlreadyExistsException(displayName);
         }
         Files.createDirectories(root);
         ScreenConfig config = new ScreenConfig();
         config.name = displayName;
+        config.saved = new ScreenConfig.Attribution(
+                clock.instant().truncatedTo(ChronoUnit.SECONDS).toString(), by);
+        ScreenConfig previous = exists ? previous(file) : null;
+        config.created = exists ? (previous == null ? null : previous.created) : config.saved;
+        config.notes = blankToNull(notes);
+        if (config.notes == null && previous != null) config.notes = previous.notes;
         ScreenConfigParams.Snapshot snapshot = ScreenConfigParams.capture(treeRoot);
         config.params = snapshot.values();
         config.dynamicChildren = snapshot.dynamicChildren();
@@ -108,6 +137,32 @@ public class ScreenConfigStore {
         public ConfigAlreadyExistsException(String displayName) {
             super("A config named '" + displayName + "' already exists");
         }
+    }
+
+    /** The config file being overwritten; null if it can't be read. */
+    private ScreenConfig previous(Path file) {
+        try {
+            return MAPPER.readValue(file.toFile(), ScreenConfig.class);
+        } catch (IOException e) {
+            LOG.warn("Cannot read the config being overwritten, {}; its creator and notes are lost", file, e);
+            return null;
+        }
+    }
+
+    /**
+     * Replaces the notes of the saved {@code config}, rewriting only that field of its file (its
+     * attribution is unchanged: {@code saved} records who captured the look). Blank notes remove them.
+     */
+    public void setNotes(ScreenConfig config, String notes) throws IOException {
+        Path file = root.resolve(config.fileName);
+        ScreenConfig onDisk = MAPPER.readValue(file.toFile(), ScreenConfig.class);
+        onDisk.notes = blankToNull(notes);
+        MAPPER.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), onDisk);
+        config.notes = onDisk.notes;
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.strip();
     }
 
     /** Applies {@code config}'s captured params to {@code treeRoot}. */

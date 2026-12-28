@@ -85,8 +85,13 @@ export function ParamContainer({ node, path, defaultOpen, currentPreview }: Para
         {iconName && (
           <NodeIcon name={iconName} className="w-4 h-4 text-neutral-400 shrink-0" />
         )}
-        <span className="text-sm font-semibold text-neutral-200 tracking-wide">
-          {node.name}
+        <span className="flex flex-col min-w-0">
+          <span className="text-sm font-semibold text-neutral-200 tracking-wide">
+            {node.name}
+          </span>
+          {node.uiHints?.['subtitle'] === 'true' && node.description && (
+            <span className="text-xs text-neutral-500 truncate">{node.description}</span>
+          )}
         </span>
       </Collapsible.Trigger>
 

@@ -10,6 +10,7 @@ import io.github.duckasteroid.cthugha.params.Node;
 import io.github.duckasteroid.cthugha.params.ParamValues;
 import io.github.duckasteroid.cthugha.params.action.Action;
 import io.github.duckasteroid.cthugha.params.action.ActionContext;
+import io.github.duckasteroid.cthugha.params.action.Invoker;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -109,13 +110,16 @@ public final class ParamOperations {
         return r;
     }
 
-    /** Runs the action at {@code path}. */
-    public Result runAction(String path) {
+    /**
+     * Runs the action at {@code path} with a context naming this instance's source,
+     * {@code client} and (optionally) {@code agent} as the caller (see {@link Invoker}).
+     */
+    public Result runAction(String path, String client, String agent) {
         Result r = resolve(path);
         if (!r.isOk()) return r;
         if (!(r.node() instanceof Action action)) return Result.fail(400, "not_an_action");
-        action.execute(actionContext);
-        log("run_action", path);
+        action.execute(actionContext.withInvoker(Invoker.remote(source, client, agent)));
+        log("run_action", path, "client", client, "agent", agent);
         return r;
     }
 

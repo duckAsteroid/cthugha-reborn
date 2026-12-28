@@ -346,7 +346,12 @@ Each file is a `ScreenConfig`:
         "fields" : { "condition" : "kick() > 0.7", "target" : "Flash White", "cooldown" : "0.15", "value" : "" } }
     ]
   },
-  "structureHash" : "3f9c1a7e2b6d4850..."
+  "structureHash" : "3f9c1a7e2b6d4850...",
+  "notes" : "Slow violet spiral with the oscilloscope pulsing on kicks.\n\nSuits ambient intros.",
+  "created" : { "at" : "2026-12-27T10:00:00Z",
+                "by" : { "source" : "rest", "client" : "remote-ui" } },
+  "saved" : { "at" : "2026-12-28T19:40:00Z",
+              "by" : { "source" : "mcp", "client" : "claude-code", "agent" : "Claude Opus 5.5" } }
 }
 ```
 
@@ -360,6 +365,17 @@ of it, which the binding gives back when it is disabled or deleted; it is absent
 binding has driven its target. `structureHash` is the tree-shape digest from "Detecting structural drift" above; `null`/absent on
 configs saved before it existed.
 
+`notes` is free text, a paragraph or more, describing the config. `created` and `saved` record
+who first saved the config and who saved it last: `at` is an ISO-8601 instant and `by` the
+`Invoker` of the Save action (`params/action/`), whose `source` is `rest`, `mcp`, `trigger`,
+`key` or `unknown`; a remote save adds the `client` app (the `X-Cthugha-Client` header, else the
+`User-Agent`) and, from MCP `run_action`, the `agent` it names; a trigger or key adds a `detail`,
+the trigger's name or the key. Client and agent are labels the caller chose, not authenticated.
+Overwriting a config sets a new `saved` and carries `created` over from the file it replaces
+(absent if that file had none), and keeps that file's notes unless new ones are given. All three
+fields are omitted when absent, and `configs/.current.json` (same class, written by
+`CurrentStatePersister` with no caller to name) never has them.
+
 There is no checksum and no per-resolution binary, unlike `TabConfig`/`.tab` files — a screen
 config is pure param data, so there's nothing to invalidate.
 
@@ -369,13 +385,22 @@ config is pure param data, so there's nothing to invalidate.
 
 ```
 Configs (ScreenConfigLibraryNode — excluded from persistence itself)
-  ├── <saved config name>   [ScreenConfigNode]
+  ├── <saved config name>   [ScreenConfigNode; description = attribution subtitle]
+  │      ├── Notes    [StringParameter, TEXT_AREA] → ScreenConfigStore.setNotes
   │      ├── Load     [Action] → ScreenConfigStore.load → ScreenConfigParams.apply
   │      └── Delete   [Action] → ScreenConfigStore.delete, then refresh()
   ├── ⋮  (one ScreenConfigNode per saved config, sorted by name)
   ├── Save Name   [StringParameter, excluded from persistence]
-  └── Save        [Action] → ScreenConfigStore.save(name, treeRoot)
+  ├── Save Notes  [StringParameter, TEXT_AREA, excluded from persistence]
+  └── Save        [Action] → ScreenConfigStore.save(name, treeRoot, overwrite, ctx.invoker(), notes)
 ```
+
+Each `ScreenConfigNode`'s description is a one-line summary of its attribution, e.g.
+"Claude Opus 5.5 · claude-code via MCP · 28 Dec 19:40 (created by remote-ui via REST · 27 Dec)",
+with the creator shown only when it differs from the last save; the `subtitle` UI hint makes the
+phone show it under the config's name, and agents read it through `describe`/`get_params`. A
+config with no attribution has no description. Editing `Notes` rewrites only that field of the
+file and leaves `saved` alone. Save clears `Save Name` and `Save Notes` once it succeeds.
 
 Reachable over the remote HTTP API like any other node — `POST /api/v1/params/Configs/Save/execute`
 to save, `POST /api/v1/params/Configs/<name>/Load/execute` to load. See `REMOTE_CONTROL.md` for the
@@ -390,10 +415,11 @@ general REST API shape.
 | `ScreenConfigParams` | Static capture/apply tree-walking utility; `Snapshot` record pairs the leaf-value map, the dynamic-child-list map, and the `structureHash` |
 | `EnumParameter` (`params/values/`) | "Pick one of a list" leaf; `getSelectedLabel()`/`selectByLabel()` give screen configs a reorder-safe key in place of the raw index |
 | `DynamicChildList` (`params/`) | Opt-in contract (`describe()`/`recreate()`/`ChildSpec`/`pruneOrphaned()`) for a subtree with runtime-created children; implemented by `BindingSystem`, `WaveSystem` and each transform's `AnimationList`; opaque to `structureHash` by default |
-| `ScreenConfig` | Plain JSON-serialisable snapshot (name + ordered param map + dynamic-children map + `structureHash`) |
-| `ScreenConfigStore` | Disk I/O: `list()`, `save()`, `load()`, `delete()` |
-| `ScreenConfigNode` | Per-saved-config tree node (Load / Delete actions) |
-| `ScreenConfigLibraryNode` | Root "Configs" tab node: list + Save Name + Save |
+| `ScreenConfig` | Plain JSON-serialisable snapshot (name + ordered param map + dynamic-children map + `structureHash` + notes + `created`/`saved` attribution) |
+| `ScreenConfigStore` | Disk I/O: `list()`, `save()`, `setNotes()`, `load()`, `delete()` |
+| `ScreenConfigNode` | Per-saved-config tree node (attribution subtitle, Notes, Load / Delete actions) |
+| `ScreenConfigLibraryNode` | Root "Configs" tab node: list + Save Name + Save Notes + Save |
+| `Invoker` (`params/action/`) | Who ran an action (`source`, `client`, `agent`, `detail`), from `ActionContext.invoker()` |
 
 ---
 

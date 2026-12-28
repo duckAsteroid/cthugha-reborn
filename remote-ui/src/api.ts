@@ -7,10 +7,19 @@ function dispatchSessionExpired(): void {
   window.dispatchEvent(new Event('session-expired'));
 }
 
+/** Names this client in the X-Cthugha-Client header, which the app records as who saved a config. */
+let clientName = 'remote-ui';
+
+/** Sets the client name sent with every request (the Library Manager sends `library-manager`). */
+export function setClientName(name: string): void {
+  clientName = name;
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Cthugha-Client': clientName,
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {

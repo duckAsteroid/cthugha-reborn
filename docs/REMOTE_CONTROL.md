@@ -134,7 +134,8 @@ Rather than one `uiHint` enum field, every `Node` carries an open `Map<String, S
 
 | Key | Meaning |
 |---|---|
-| `control-type` | Which widget to render. Values: `SLIDER` (default for numeric leaves), `KNOB`, `CAROUSEL` (enum with prev/next arrows and optional image preview per option), `TABS` (container renders its container children as a horizontal tab strip), `EXPANDER` (a `TABS` child that renders below the strip as a collapsible section instead), `CODE_EDITOR` (a `StringNode` renders as a resizable script editor) |
+| `control-type` | Which widget to render. Values: `SLIDER` (default for numeric leaves), `KNOB`, `CAROUSEL` (enum with prev/next arrows and optional image preview per option), `TABS` (container renders its container children as a horizontal tab strip), `EXPANDER` (a `TABS` child that renders below the strip as a collapsible section instead), `CODE_EDITOR` (a `StringNode` renders as a resizable script editor), `TEXT_AREA` (a `StringNode` renders as a wrapping multi-line text box for prose, committed on blur) |
+| `subtitle` | `"true"` on a container → its `description` shows as a one-line subtitle under its name (e.g. who saved a config) |
 | `skip-children` | `"true"` → remote UI should not render this container's children inline |
 | `hidden` | `"true"` → remote UI omits this node entirely (e.g. actions kept only for keyboard-binding lookups) |
 | `icon` | A Lucide icon name (kebab-case, e.g. `"music"`, `"volume-2"`, `"wifi"`) shown beside the label |
@@ -203,7 +204,7 @@ Sets the value of a leaf node.
 - Writes succeed even when `controlled = true`; the response then includes `"warning": "controlled_by_animator"`.
 
 #### `POST /api/v1/params/{path}/execute`
-Invokes an `Action` node (`Action.execute(actionContext)`). Returns `{}` on success, `400 not_an_action` if the target isn't an action, `403 not_allowed` if `isRemoteAllowed()` is false, `404` if the path doesn't exist. Path may be empty (root) or a nested path, e.g. `Configs/my_favourite/Load/execute`.
+Invokes an `Action` node, with an action context naming the caller (`ActionContext.invoker()`: source `rest` and the client, taken from the `X-Cthugha-Client` header, else the `User-Agent`, else `unknown`; a saved screen config records it, see `SCREEN_CONFIGS.md`). The SPA sends `X-Cthugha-Client: remote-ui`, the Library Manager `library-manager`; a script can send its own name. The client is a label, not authentication. Returns `{}` on success, `400 not_an_action` if the target isn't an action, `403 not_allowed` if `isRemoteAllowed()` is false, `404` if the path doesn't exist. Path may be empty (root) or a nested path, e.g. `Configs/my_favourite/Load/execute`.
 
 The writes on this page (`PATCH`/`POST`/`DELETE` under `/api/v1/params/`) go through `ParamOperations`, which the MCP tools share, so both validate the same way and fail with the same error codes. Each successful write is recorded in the event log the MCP `events` tool reads.
 
@@ -263,8 +264,11 @@ The servlet rejects a request without the bearer token in `Authorization: Bearer
 
 ```json
 { "type": "http", "url": "http://localhost:8363/mcp",
-  "headers": { "Authorization": "Bearer my-agent-token" } }
+  "headers": { "Authorization": "Bearer my-agent-token",
+               "X-Cthugha-Client": "claude-code" } }
 ```
+
+`X-Cthugha-Client` names the client app (else its `User-Agent` does); `McpEndpoint`'s transport context extractor passes it to each tool call, since a stateless `tools/call` carries no `initialize` client info.
 
 ### Tools
 
@@ -275,7 +279,7 @@ The tools (`mcp/McpTools`) are a fixed set addressed by parameter path; the tree
 | `describe` | `path?`, `live?` | `ParamReference` (as `GET /api/v1/reference`), optionally only the entries at and under `path`; templates are always included |
 | `get_params` | `path?` | The node as `GET /api/v1/params/{path}` serialises it |
 | `set_value` | `path`, `value` | As `PATCH /api/v1/params/{path}`; a JSON boolean becomes `1`/`0`, an enum takes its option index |
-| `run_action` | `path` | As `POST …/execute` |
+| `run_action` | `path`, `agent?` | As `POST …/execute`, the caller being source `mcp`, the client and `agent`, a free-text self-description (e.g. a model name) that the server instructions ask agents to pass; a config saved this way records both |
 | `set_animation` | `path`, `script`, `enabled?` | Creates the continuous binding on `path`, or edits the one already there |
 | `remove_animation` | `path` | As `DELETE …/animation` |
 | `add_trigger` | `path`, `condition`, `cooldown?`, `value?` | As `POST …/triggers`; the answer's `trigger` is the new trigger's name |
@@ -300,7 +304,7 @@ Runtime subtrees are created through ordinary values and actions, following `des
 | `music` | `MusicClock` raises an event's one-tick flag, the moment scripts see it | `type` (`music_start`, `silence_start`, `breakdown_start`, `buildup_start`, `drop`, `section_change`, `track_change`) |
 | `trigger` | A trigger fires | `binding`, `target`, `result` (`ran`, `set` or `failed`), `value`, `reason` (why it failed) |
 | `binding_error` | A binding's error (compile error, non-animatable target) appears, changes or clears | `binding`, `target`, `error`, or `cleared: true` |
-| `change` | A REST or MCP write succeeds | `op` (`set_value`, `run_action`, `randomise`, `set_animation`, `edit_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`), `path`, `source` (`rest` or `mcp`), and the value, script, trigger or condition involved |
+| `change` | A REST or MCP write succeeds | `op` (`set_value`, `run_action`, `randomise`, `set_animation`, `edit_animation`, `remove_animation`, `add_trigger`, `edit_trigger`, `remove_trigger`), `path`, `source` (`rest` or `mcp`), and the value, script, trigger or condition involved; a `run_action` adds `client` and `agent` |
 
 `events(since: n)` returns the entries after `n`, oldest first, up to `limit`; with no `since`, the newest `limit`. The answer's `next` is the `since` for the following call, and `missed` counts the entries after `since` that the ring overwrote before they were read:
 
@@ -326,15 +330,15 @@ On load, `initToken()`:
 1. Reads `?token=<value>` from the URL and stores it in a module-level variable — never `localStorage`, so a stale token can't survive a rotation across page reloads.
 2. If no token is present, `App.tsx` renders a "Scan the QR code displayed on screen to connect" prompt instead of the parameter tree.
 
-Every subsequent API call (`api.ts`) attaches `Authorization: Bearer <token>` when a token is known; a `401` response dispatches a `session-expired` window event, which `App.tsx` listens for to clear state and show the reconnect overlay.
+Every subsequent API call (`api.ts`) attaches `Authorization: Bearer <token>` when a token is known, and `X-Cthugha-Client` (`remote-ui`, or `library-manager` as set by `library-main.tsx` through `setClientName`); a `401` response dispatches a `session-expired` window event, which `App.tsx` listens for to clear state and show the reconnect overlay.
 
 ### UI Structure
 
 - **`ParamTree.tsx`** — fetches the full tree once via `GET /api/v1/params` on mount, re-fetching (without a loading spinner) on a `tree-changed` event.
-- **`ParamContainer.tsx`** — collapsible tree node (Radix `Collapsible`). When expanded, opens an SSE subscription scoped to that container's own path (`useSSE([path])`) so all descendant changes are caught without over-subscribing collapsed branches. A container with `uiHints['control-type'] === 'TABS'` instead renders via `TabsContainer.tsx`.
+- **`ParamContainer.tsx`** — collapsible tree node (Radix `Collapsible`), showing its `description` under the name when hinted `subtitle`. When expanded, opens an SSE subscription scoped to that container's own path (`useSSE([path])`) so all descendant changes are caught without over-subscribing collapsed branches. A container with `uiHints['control-type'] === 'TABS'` instead renders via `TabsContainer.tsx`.
 - **`TabsContainer.tsx`** — renders a container's `CONTAINER` children as a horizontal tab strip (Radix `Tabs`), except children hinted `EXPANDER`, which render below the strip as ordinary collapsible sections. Only the active tab's subtree is SSE-subscribed.
 - **`ParamLeaf.tsx`** — renders the type/hint-appropriate control (`SliderControl`, `KnobControl`, `ToggleControl`, `EnumControl`, or `CarouselControl` for enums with `control-type=CAROUSEL`). Shows a lock icon and disables the control when `controlled` is true; live value/`controlled` state comes from the container's SSE subscription, overriding the initially-fetched value.
-- **`StringLeaf.tsx`** — plain text input, or (when `control-type=CODE_EDITOR`) a multi-line script editor with a dirty-state indicator, Cancel/Update buttons, an inline script-reference help panel, and `compileError` display.
+- **`StringLeaf.tsx`** — plain text input, a wrapping multi-line text box committed on blur (when `control-type=TEXT_AREA`), or (when `control-type=CODE_EDITOR`) a multi-line script editor with a dirty-state indicator, Cancel/Update buttons, an inline script-reference help panel, and `compileError` display.
 - **`ActionButton.tsx`** — button that calls `POST .../execute`, with a busy spinner while in flight.
 - **`InfoButton.tsx`** — shared tap-to-expand toggle used by all three leaf components above to reveal a node's `description`.
 - Nodes hinted `hidden: "true"` are filtered out of rendering entirely; `NodeIcon.tsx` maps an `icon` hint string to a `lucide-react` component.
