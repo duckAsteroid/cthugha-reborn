@@ -17,7 +17,7 @@ public class IntegerParameter extends AbstractValue {
   private final int defaultValue;
 
   /** Current value; lies in {@code [min, max]}. */
-  public int value;
+  public volatile int value;
 
   /**
    * Creates a parameter with initial value {@code 0}.

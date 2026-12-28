@@ -16,7 +16,7 @@ public class LongParameter extends AbstractValue {
   private final long defaultValue;
 
   /** Current value; lies in {@code [min, max]}. */
-  public long value;
+  public volatile long value;
 
   /**
    * Creates a parameter with initial value {@code 0}.

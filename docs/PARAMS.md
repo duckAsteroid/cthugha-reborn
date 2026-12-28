@@ -59,6 +59,10 @@ public MyRenderer(String name) {
 }
 ```
 
+### Reading values across threads
+
+Values are written from remote HTTP threads (`ParamValues.applyText` → `setValue`) and from the render thread (bindings, via `setNormalisedValue`), and read on the render thread and on background threads such as `TranslationRegenerator`'s. Every value field in `params/values/` is `volatile` (`DoubleParameter`, `IntegerParameter`, `LongParameter` and `BooleanParameter`'s primitive `value`, and `StringParameter`'s), so a reader on any thread sees the latest write, and hot paths can read the public `value` field directly without a lock or boxing. `volatile` makes single reads and writes safe, not read-modify-write sequences: change a value with one `setValue`/`setNormalisedValue` call, never `p.value += …` from more than one thread. Every primitive type overrides `setNormalisedValue(double)` so a binding drives it without boxing; `BooleanParameter` treats a fraction `>= 0.5` as on, the same rounding as `setValue`.
+
 ---
 
 ## Actions

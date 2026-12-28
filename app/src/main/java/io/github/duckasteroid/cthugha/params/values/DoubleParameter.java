@@ -17,7 +17,7 @@ public class DoubleParameter extends AbstractValue {
   private final double defaultValue;
 
   /** Current value; lies in {@code [min, max]}. */
-  public double value;
+  public volatile double value;
 
   /**
    * Creates a parameter with initial value {@code 0.0}.

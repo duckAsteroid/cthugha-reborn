@@ -15,7 +15,7 @@ import java.util.function.Function;
 public class BooleanParameter extends AbstractValue {
 
   /** Current on/off state; {@code true} corresponds to the numeric value {@code 1}. */
-  public boolean value;
+  public volatile boolean value;
   private final boolean defaultValue;
 
   @SuppressWarnings("unused")
@@ -66,6 +66,16 @@ public class BooleanParameter extends AbstractValue {
   public void setValue(Number d) {
     int value = (int)Math.round(d.doubleValue());
     this.value = value == 1;
+    fireChangeListeners();
+  }
+
+  /**
+   * Sets the state from a normalised fraction without boxing: {@code >= 0.5} is on, matching
+   * {@link #setValue(Number)}'s rounding.
+   */
+  @Override
+  public void setNormalisedValue(double normalisedValue) {
+    this.value = normalisedValue >= 0.5;
     fireChangeListeners();
   }
 
