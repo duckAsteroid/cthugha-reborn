@@ -103,7 +103,8 @@ public class KeyBindingConfig {
         for (String token : tokens) {
             String t = token.trim();
             if (MODIFIER_NAMES.contains(t)) {
-                mods.add(t);
+                // render-core names the control modifier "CONTROL" (from GLFW_MOD_CONTROL).
+                mods.add(t.equals("CTRL") ? "CONTROL" : t);
             } else {
                 if (keyName != null) {
                     throw new IllegalArgumentException("Multiple non-modifier keys in spec: " + spec);
