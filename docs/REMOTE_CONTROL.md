@@ -286,10 +286,17 @@ The tools (`mcp/McpTools`) are a fixed set addressed by parameter path; the tree
 | `edit_trigger` | `path`, `name`, `condition?`, `cooldown?`, `value?`, `enabled?` | As `PATCH …/triggers/{name}` |
 | `remove_trigger` | `path`, `name` | As `DELETE …/triggers/{name}` |
 | `screenshot` | `size?` (long edge, default 512, max 1024), `format?` (`jpeg` default, `png`) | The next displayed frame, overlays included, as inline image content, followed by text `{t, width, height, audio}` |
+| `preview` | `path`, `option?` | One option of a selector with previews (palette `Map`, `Image`, `Video`), by the index `set_value` takes, or the current one; doesn't select it. A palette's colour strip (PNG), an image's thumbnail (PNG), or a video's filmstrip (JPEG), then text `{path, option, name, …}` |
+| `contact_sheet` | `path`, `group?`, `from?`, `count?` (default 24, palettes 32, max 64) | A selector's options in one image, each labelled "index · name": a 6-column grid of thumbnails (JPEG), or stacked palette strips (PNG). `group` limits it to one image folder or video primary theme. Text `{total, from, shown: [{index, name}], next?, groups?}` |
+| `palette_colours` | `path`, `option?`, `samples?` (default 16) | A palette's colours as index → `#rrggbb` at evenly spaced indices, 0 and the last always included (the palette's size gives every entry); doesn't make it active |
 | `audio_state` | — | `BeatClock` (bpm, beatConfidence, beatPhase, beatCount, beatPulse, kick) and `MusicClock` values (silent, levelDb, intensity, bass, brightness, noisiness, busyness, kickRate, low/mid/high, key, keyConfidence, arousal, valence, section, sectionTime, novelty, lastEvent, sinceLastEvent); `available: false` before audio starts |
 | `events` | `since?`, `limit?` (default 200) | Event log entries, see below |
 
 Runtime subtrees are created through ordinary values and actions, following `describe`'s templates, e.g. `set_value("Wave/New Type", 2)` then `run_action("Wave/New Wave")`.
+
+### Previews
+
+`preview`, `contact_sheet` and `palette_colours` work on any `EnumParameter` whose options carry preview URLs (`withPreviewUrls`), so a new previewable selector needs no new tool code. `Previews` (`mcp/`) maps a preview URL back to its library, the same code the REST preview endpoints use: a palette's `PaletteMap` read with `MapFileReader.load`, an image's `RandomImageSource.loadThumbnail` and a video's `VideoLibrary.thumbnailFile`, all capped at 240 px. `ContactSheet` lays the thumbnails out with their labels. A video's filmstrip shows one frame per chapter, 10% of the way into it and labelled with its name (up to 6), or, for a video without chapters, 4 frames evenly spaced through it, labelled with their time; `VideoLibrary.frames` decodes them with one FFmpeg decoder, and the strip is cached beside the video as `<file>.strip-<key>.png` with its frames in `<file>.strip-<key>.json`, the key following the chapters so editing them makes a new strip. Errors: `not_previewable` (not a selector with previews), `option_out_of_range`, `not_a_palette`, `no_such_group`, `invalid_count`, `preview_unavailable` (the file is gone).
 
 ### Screenshots
 

@@ -34,7 +34,8 @@ public final class McpEndpoint {
             + "describe first: it lists every parameter path with its type, range and description, and "
             + "templates for creating waves and animation packages. Change things with set_value, "
             + "run_action, set_animation and add_trigger; check the result with screenshot, audio_state "
-            + "and events. When running an action, pass agent naming yourself (e.g. your model) so a config "
+            + "and events. Look at palettes, images and videos before choosing one with contact_sheet, "
+            + "preview and palette_colours. When running an action, pass agent naming yourself (e.g. your model) so a config "
             + "you save says who made it; describe a saved config by setting Configs/Save Notes before "
             + "running Configs/Save.";
 

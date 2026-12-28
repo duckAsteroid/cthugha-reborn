@@ -17,6 +17,7 @@ import io.github.duckasteroid.cthugha.img.ImageEntry;
 import io.github.duckasteroid.cthugha.mcp.AgentServices;
 import io.github.duckasteroid.cthugha.mcp.McpEndpoint;
 import io.github.duckasteroid.cthugha.mcp.McpTools;
+import io.github.duckasteroid.cthugha.mcp.Previews;
 import org.eclipse.jetty.servlet.ServletHolder;
 import io.github.duckasteroid.cthugha.img.ImageLibrary;
 import io.github.duckasteroid.cthugha.img.RandomImageSource;
@@ -75,7 +76,7 @@ public class RemoteServer {
     private final ImageLibrary imageLibrary = new ImageLibrary(Paths.get("images"), imageSource);
     private final MapFileReader mapReader = new MapFileReader(Paths.get("maps"));
     private final VideoLibrary videoLibrary = new VideoLibrary(Paths.get("videos"));
-    private static final int THUMBNAIL_MAX_DIM = 240;
+    private static final int THUMBNAIL_MAX_DIM = Previews.THUMBNAIL_MAX_DIM;
 
     public RemoteServer(Node paramRoot, BindingSystem bindings, TokenStore tokenStore,
                         RemoteEventBroadcaster broadcaster, RemoteConfig config,
@@ -118,7 +119,8 @@ public class RemoteServer {
         ops = new ParamOperations(paramRoot, bindings, actionContext, treeChanged, eventLog, "rest");
         if (config.mcp) {
             ParamOperations mcpOps = new ParamOperations(paramRoot, bindings, actionContext, treeChanged, eventLog, "mcp");
-            McpTools tools = new McpTools(paramRoot, bindings, mcpOps, serializer, () -> keys, eventLog, agentServices);
+            Previews previews = new Previews(Paths.get("maps"), mapReader, imageSource, videoLibrary);
+            McpTools tools = new McpTools(paramRoot, bindings, mcpOps, serializer, () -> keys, eventLog, agentServices, previews);
             mcp = new McpEndpoint(tools, tokenStore, mapper, "1.0");
         }
         app = Javalin.create(cfg -> {

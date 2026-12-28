@@ -1,8 +1,11 @@
 ---
 type: feature
-status: designed
+status: done
 tags: [agent-control]
 updated: 2026-12-28
+docs_impact:
+  - docs/REMOTE_CONTROL.md
+  - CLAUDE.md
 ---
 # Let agents see palettes, images and videos over MCP
 
@@ -28,17 +31,18 @@ The likely shape is a contact sheet per library (one image with a labelled grid 
 - **Q2** Yes: `contact_sheet(path, group?, from?, count?)` returns one image, a grid of a selector's options, each cell labelled with its option index and name so the agent can go straight to `set_value(path, index)`. A library is split by group and by paging: `group` limits the sheet to options in one group (images: their folder, `FlashPhase.groupOf`; videos: their primary theme, `VideoLibrary.primaryTheme`), and `from`/`count` page through the rest. `count` defaults to 24 thumbnails (6×4 grid) for images and videos and about 32 stacked strips for palettes. The answer's text part lists the indices on the sheet and the total, so the agent knows if there are more pages. No tag filter for now: groups cover the images' folders and the videos' main theme (current libraries: 73 palettes, 45 images in 8 folders, 109 videos).
 - **Q3** Yes, as sampled colours: `palette_colours(path, option?, samples? = 16)` returns index→hex pairs at evenly spaced indices, always including 0 and the last entry, e.g. `{0: "#000000", 17: "#1a0400", …, 255: "#fff4c0"}` (~100 tokens). `samples` equal to the palette size gives every entry. It reads the palette with `MapFileReader.load`, so describing one doesn't make it active. Indices matter: fade drives pixels toward index 0 (the background), and a wave draws in the entry its `index` parameter picks, so the agent needs the colour at an index, not only an overall impression. No computed summary (dominant hue etc.): the agent reads the ramp from the samples.
 - **Q4** `contact_sheet` shows one frame per video (the existing thumbnail, `VideoLibrary.thumbnailFile`, taken 10% in), so a 24-cell sheet stays readable. A single-item `preview` of a video returns a filmstrip: where the video has chapters, one thumbnail per chapter (taken 10% of the way into the chapter, as the whole-video thumbnail skips the opening), labelled with the chapter name, up to 6; a video without chapters gets 4 evenly spaced frames. Chapters are what an agent can select (`describe` lists them per option via `withChapters`), so their thumbnails show what each choice looks like. Each extra frame costs an FFmpeg seek and decode, so the filmstrip is generated once and cached beside the existing thumbnail.
+- **Q5** Thumbnails keep the REST cap of 240 px (`Previews.THUMBNAIL_MAX_DIM`, which `RemoteServer` now uses too). Encoding follows content: palette strips and palette sheets are PNG (flat colour bands, lossless and small), image previews are the REST PNG thumbnail as is, and image/video contact sheets and video filmstrips are JPEG at quality 0.85, as `screenshot` uses. A contact sheet (`mcp/ContactSheet`) is a 6-column grid of 160×120 cells on a dark grey background, each image fitted without enlarging and labelled "index · name" in a band beneath, in 12 pt sans, cut short with "…" if too long; a palette sheet stacks 512×20 strips (scaled without smoothing) with the label in a 200 px column to the left. A filmstrip is a 3-column grid of 240 px frames labelled with the chapter name, or the time (m:ss) for a video without chapters; it is cached as `<file>.strip-<key>.png` plus a `.json` of its frames, the key following the chapters so editing them makes a new strip. Checked against the real libraries: first filmstrip 100–300 ms, cached ~5 ms.
 
 ## Open questions
 
-- **Q5** (implementation) Thumbnail size and encoding for agent previews: reuse the REST thumbnails' 240 px cap (`RemoteServer.THUMBNAIL_MAX_DIM`) and PNG, or encode JPEG as `screenshot` does; and how a contact sheet labels each cell.
+_None._
 
 ## Acceptance criteria
 
-- [ ] MCP `preview(path, option?)` returns image content for one option of any `EnumParameter` whose options carry preview URLs (palette `Map`, `Image`, `Video` today), by option index, or the current value when `option` is left out; a selector without previews, or an index out of range, answers an error with the REST-style code (covered by a test).
-- [ ] `preview` of a video returns a filmstrip: one thumbnail per chapter (10% into the chapter, labelled with its name, up to 6), or 4 evenly spaced frames for a video without chapters, generated once and cached beside the existing thumbnail.
-- [ ] MCP `contact_sheet(path, group?, from?, count?)` returns one image, a grid of the selector's options, each cell labelled with its option index and name; `group` limits it to one image folder or video primary theme; `count` defaults to 24 for images and videos and 32 strips for palettes; the text part lists the indices shown and the total (covered by a test).
-- [ ] MCP `palette_colours(path, option?, samples? = 16)` returns index→hex pairs at evenly spaced indices including 0 and the last entry, all entries when `samples` is the palette size, without making the palette active (covered by a test).
-- [ ] Previews reuse the REST thumbnail code (`MapFileReader.writePreview`, `RandomImageSource.loadThumbnail`, `VideoLibrary.thumbnailFile`); Q5 is settled and recorded.
-- [ ] `docs/REMOTE_CONTROL.md` (MCP tools table) and `CLAUDE.md` describe the new tools.
-- [ ] `./gradlew test` passes.
+- [x] MCP `preview(path, option?)` returns image content for one option of any `EnumParameter` whose options carry preview URLs (palette `Map`, `Image`, `Video` today), by option index, or the current value when `option` is left out; a selector without previews, or an index out of range, answers an error with the REST-style code (covered by a test).
+- [x] `preview` of a video returns a filmstrip: one thumbnail per chapter (10% into the chapter, labelled with its name, up to 6), or 4 evenly spaced frames for a video without chapters, generated once and cached beside the existing thumbnail.
+- [x] MCP `contact_sheet(path, group?, from?, count?)` returns one image, a grid of the selector's options, each cell labelled with its option index and name; `group` limits it to one image folder or video primary theme; `count` defaults to 24 for images and videos and 32 strips for palettes; the text part lists the indices shown and the total (covered by a test).
+- [x] MCP `palette_colours(path, option?, samples? = 16)` returns index→hex pairs at evenly spaced indices including 0 and the last entry, all entries when `samples` is the palette size, without making the palette active (covered by a test).
+- [x] Previews reuse the REST thumbnail code (`MapFileReader.writePreview`, `RandomImageSource.loadThumbnail`, `VideoLibrary.thumbnailFile`); Q5 is settled and recorded.
+- [x] `docs/REMOTE_CONTROL.md` (MCP tools table) and `CLAUDE.md` describe the new tools.
+- [x] `./gradlew test` passes.

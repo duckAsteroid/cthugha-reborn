@@ -7,7 +7,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.duckasteroid.cthugha.binding.BindingSystem;
 import io.github.duckasteroid.cthugha.eventlog.EventLog;
+import io.github.duckasteroid.cthugha.map.PaletteMap;
 import io.github.duckasteroid.cthugha.params.Node;
+import io.github.duckasteroid.cthugha.params.values.EnumParameter;
 import io.github.duckasteroid.cthugha.reference.ParamReference;
 import io.github.duckasteroid.cthugha.remote.ParamOperations;
 import io.github.duckasteroid.cthugha.remote.ParamSerializer;
@@ -15,6 +17,8 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.server.McpStatelessServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -24,10 +28,12 @@ import javax.imageio.stream.ImageOutputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -58,6 +64,19 @@ public final class McpTools {
     static final int DEFAULT_EVENTS_LIMIT = 200;
     private static final float JPEG_QUALITY = 0.85f;
     private static final long CAPTURE_TIMEOUT_SECONDS = 5;
+    private static final Logger LOG = LoggerFactory.getLogger(McpTools.class);
+    /** Thumbnails on a contact sheet by default (6×4). */
+    static final int SHEET_COUNT = 24;
+    /** Palette strips on a contact sheet by default. */
+    static final int PALETTE_SHEET_COUNT = 32;
+    static final int MAX_SHEET_COUNT = 64;
+    private static final int SHEET_COLUMNS = 6;
+    private static final int SHEET_CELL_W = 160;
+    private static final int SHEET_CELL_H = 120;
+    private static final int STRIP_LABEL_W = 200;
+    private static final int STRIP_W = 512;
+    private static final int STRIP_H = 20;
+    static final int DEFAULT_SAMPLES = 16;
 
     private final Node root;
     private final BindingSystem bindings;
@@ -67,14 +86,17 @@ public final class McpTools {
     private final Supplier<KeyRegistry> keys;
     private final EventLog eventLog;
     private final AgentServices services;
+    private final Previews previews;
 
     /**
      * @param keys     the key registry for {@code describe}'s key bindings (may supply null)
      * @param eventLog the log {@code events} reads; null answers an error
      * @param services the window, for {@code screenshot} and {@code audio_state}; null answers an error
+     * @param previews the libraries behind {@code preview}, {@code contact_sheet} and
+     *                 {@code palette_colours}; null answers an error
      */
     public McpTools(Node root, BindingSystem bindings, ParamOperations ops, ParamSerializer serializer,
-                    Supplier<KeyRegistry> keys, EventLog eventLog, AgentServices services) {
+                    Supplier<KeyRegistry> keys, EventLog eventLog, AgentServices services, Previews previews) {
         this.root = root;
         this.bindings = bindings;
         this.ops = ops;
@@ -83,6 +105,7 @@ public final class McpTools {
         this.keys = keys;
         this.eventLog = eventLog;
         this.services = services;
+        this.previews = previews;
     }
 
     /** Every tool with its handler. */
@@ -162,6 +185,37 @@ public final class McpTools {
                                 + ", max " + MAX_SCREENSHOT_SIZE + ")."),
                         prop("format", "string", "\"jpeg\" (default) or \"png\".")),
                 this::screenshot));
+        specs.add(tool("preview",
+                "Shows one option of a selector with previews (the palette \"Render/Palette/Map\", the "
+                        + "\"Images\" and \"Videos\" selectors; describe lists their paths) without selecting it: "
+                        + "a palette's colour strip, an image's thumbnail, or a video's filmstrip (a frame per "
+                        + "chapter, or 4 frames through it). Then select it with set_value(path, option).",
+                schema(required("path"),
+                        prop("path", "string", "The selector's path."),
+                        prop("option", "integer", "The option's index, as set_value takes it. Omit for the current one.")),
+                this::preview));
+        specs.add(tool("contact_sheet",
+                "Browses a selector's options in one image: a grid of thumbnails (palettes: stacked colour "
+                        + "strips), each labelled with its option index and name. The text lists the indices "
+                        + "shown, the total, the next page's from, and the groups (image folders, video themes) "
+                        + "with their counts.",
+                schema(required("path"),
+                        prop("path", "string", "The selector's path."),
+                        prop("group", "string", "Only options in this group, e.g. an image folder or a video theme."),
+                        prop("from", "integer", "Skip this many options (of those in the group). Default 0."),
+                        prop("count", "integer", "Options per sheet: default " + SHEET_COUNT + " ("
+                                + PALETTE_SHEET_COUNT + " palettes), max " + MAX_SHEET_COUNT + ".")),
+                this::contactSheet));
+        specs.add(tool("palette_colours",
+                "A palette's colours as index → hex at evenly spaced indices, always including the first "
+                        + "(index 0, the background the fade drives pixels toward) and the last. A wave's index "
+                        + "picks its entry. Reads the palette without making it active.",
+                schema(required("path"),
+                        prop("path", "string", "The palette selector's path."),
+                        prop("option", "integer", "The palette's index. Omit for the current one."),
+                        prop("samples", "integer", "How many entries (default " + DEFAULT_SAMPLES
+                                + "); the palette's size gives every entry.")),
+                this::paletteColours));
         specs.add(tool("audio_state",
                 "The audio analysis now: tempo (bpm, beat phase, kick) and music state (intensity, bass, "
                         + "key, section, last event, …).",
@@ -263,6 +317,155 @@ public final class McpTools {
         out.put("missed", page.missed());
         out.put("events", page.events().stream().map(EventLog.Entry::toMap).toList());
         return json(out);
+    }
+
+    /** A selector with previews, resolved from a tool's {@code path} and optional {@code option}. */
+    private record Selection(EnumParameter<?> selector, int option, Previews.Target target) {
+        String name(int i) { return String.valueOf(selector.getOptions().get(i)); }
+    }
+
+    /** The selector at {@code path}, or the error to answer: not found or allowed, not previewable, option out of range. */
+    private Object select(Map<String, Object> args, boolean optionArg) {
+        if (previews == null) return error(503, "unavailable");
+        ParamOperations.Result r = ops.node(str(args, "path"));
+        if (!r.isOk()) return error(r.status(), r.error());
+        if (!(r.node() instanceof EnumParameter<?> e) || e.getOptions().isEmpty()
+                || Previews.parse(e.getPreviewUrl(0)).isEmpty()) {
+            return error(400, "not_previewable");
+        }
+        Double opt = optionArg ? num(args, "option") : null;
+        int option = opt == null ? e.getValue().intValue() : opt.intValue();
+        if (option < 0 || option >= e.getOptions().size()) return error(400, "option_out_of_range");
+        Optional<Previews.Target> target = Previews.parse(e.getPreviewUrl(option));
+        if (target.isEmpty()) return error(400, "not_previewable");
+        return new Selection(e, option, target.get());
+    }
+
+    private CallToolResult preview(Object ctx, Map<String, Object> args) {
+        Object s = select(args, true);
+        if (!(s instanceof Selection sel)) return (CallToolResult) s;
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("path", str(args, "path"));
+        meta.put("option", sel.option());
+        meta.put("name", sel.name(sel.option()));
+        try {
+            return switch (sel.target().kind()) {
+                case PALETTE -> {
+                    PaletteMap map = previews.palette(sel.target().key());
+                    meta.put("size", map.size());
+                    BufferedImage strip = ContactSheet.strips(
+                            List.of(new ContactSheet.Cell(sel.option() + " · " + sel.name(sel.option()), map.getPaletteImage(1))),
+                            STRIP_LABEL_W, STRIP_W, 32);
+                    yield image(png(strip), "image/png", meta);
+                }
+                case IMAGE -> image(png(previews.thumbnail(sel.target())), "image/png", meta);
+                case VIDEO -> {
+                    Previews.Filmstrip strip = previews.filmstrip(previews.video(sel.target().key()));
+                    meta.put("frames", strip.frames().stream()
+                            .map(f -> Map.of("label", f.label(), "t", Math.round(f.seconds() * 10) / 10.0)).toList());
+                    yield image(jpeg(strip.image()), "image/jpeg", meta);
+                }
+            };
+        } catch (NoSuchFileException e) {
+            return error(404, "preview_unavailable");
+        } catch (IOException e) {
+            LOG.warn("Preview of {} option {} failed", str(args, "path"), sel.option(), e);
+            return error(500, "preview_failed");
+        }
+    }
+
+    private CallToolResult contactSheet(Object ctx, Map<String, Object> args) {
+        Object s = select(args, false);
+        if (!(s instanceof Selection sel)) return (CallToolResult) s;
+        EnumParameter<?> e = sel.selector();
+        boolean palettes = sel.target().kind() == Previews.Kind.PALETTE;
+        String group = str(args, "group");
+        Map<String, Integer> groups = new LinkedHashMap<>();
+        List<Integer> indices = new ArrayList<>();
+        for (int i = 0; i < e.getOptions().size(); i++) {
+            String g = e.getGroup(i);
+            if (g != null) groups.merge(g, 1, Integer::sum);
+            if (group == null || group.equals(g)) indices.add(i);
+        }
+        if (group != null && !groups.containsKey(group)) return error(400, "no_such_group");
+        Double fromArg = num(args, "from");
+        Double countArg = num(args, "count");
+        int from = fromArg == null ? 0 : Math.max(0, fromArg.intValue());
+        int count = countArg == null ? (palettes ? PALETTE_SHEET_COUNT : SHEET_COUNT) : countArg.intValue();
+        if (count < 1 || count > MAX_SHEET_COUNT) return error(400, "invalid_count");
+        List<Integer> page = indices.subList(Math.min(from, indices.size()), Math.min(from + count, indices.size()));
+        List<ContactSheet.Cell> cells = new ArrayList<>();
+        List<Map<String, Object>> shown = new ArrayList<>();
+        for (int i : page) {
+            BufferedImage thumb;
+            try {
+                Previews.Target t = Previews.parse(e.getPreviewUrl(i)).orElseThrow(() -> new NoSuchFileException(e.getPreviewUrl(i)));
+                thumb = palettes ? previews.palette(t.key()).getPaletteImage(1) : previews.thumbnail(t);
+            } catch (IOException ex) {
+                LOG.warn("No preview of {} option {}", str(args, "path"), i, ex);
+                thumb = null;
+            }
+            cells.add(new ContactSheet.Cell(i + " · " + sel.name(i), thumb));
+            shown.add(Map.of("index", i, "name", sel.name(i)));
+        }
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("path", str(args, "path"));
+        if (group != null) meta.put("group", group);
+        meta.put("total", indices.size());
+        meta.put("from", from);
+        meta.put("shown", shown);
+        if (from + page.size() < indices.size()) meta.put("next", from + page.size());
+        if (!groups.isEmpty()) meta.put("groups", groups);
+        if (cells.isEmpty()) return json(meta);
+        try {
+            return palettes
+                    ? image(png(ContactSheet.strips(cells, STRIP_LABEL_W, STRIP_W, STRIP_H)), "image/png", meta)
+                    : image(jpeg(ContactSheet.grid(cells, SHEET_COLUMNS, SHEET_CELL_W, SHEET_CELL_H)), "image/jpeg", meta);
+        } catch (IOException ex) {
+            return error(500, "encode_failed");
+        }
+    }
+
+    private CallToolResult paletteColours(Object ctx, Map<String, Object> args) {
+        Object s = select(args, true);
+        if (!(s instanceof Selection sel)) return (CallToolResult) s;
+        if (sel.target().kind() != Previews.Kind.PALETTE) return error(400, "not_a_palette");
+        PaletteMap map;
+        try {
+            map = previews.palette(sel.target().key());
+        } catch (NoSuchFileException e) {
+            return error(404, "preview_unavailable");
+        } catch (IOException e) {
+            return error(500, "preview_failed");
+        }
+        Double samplesArg = num(args, "samples");
+        int samples = samplesArg == null ? DEFAULT_SAMPLES : samplesArg.intValue();
+        if (samples < 2) return error(400, "invalid_samples");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("path", str(args, "path"));
+        out.put("option", sel.option());
+        out.put("name", sel.name(sel.option()));
+        out.put("size", map.size());
+        out.put("colours", sampleColours(map.colors, samples));
+        return json(out);
+    }
+
+    /** {@code samples} entries of {@code colors} (all of them if there are fewer) at evenly spaced indices, first and last included, as index → {@code #rrggbb}. */
+    static Map<String, String> sampleColours(int[] colors, int samples) {
+        Map<String, String> out = new LinkedHashMap<>();
+        int n = Math.min(samples, colors.length);
+        for (int k = 0; k < n; k++) {
+            int i = n == 1 ? 0 : (int) Math.round((double) k * (colors.length - 1) / (n - 1));
+            out.put(Integer.toString(i), String.format(Locale.ROOT, "#%06x", colors[i] & 0xFFFFFF));
+        }
+        return out;
+    }
+
+    private CallToolResult image(byte[] bytes, String mime, Map<String, Object> meta) {
+        return CallToolResult.builder()
+                .addContent(McpSchema.ImageContent.builder(Base64.getEncoder().encodeToString(bytes), mime).build())
+                .addTextContent(write(meta))
+                .build();
     }
 
     /** The calling client's name, put in the transport context by {@link McpEndpoint}. */

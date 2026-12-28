@@ -81,6 +81,11 @@ public final class ParamOperations {
     }
 
     /** Resolves a remote-visible node, or fails with {@code not_found}/{@code not_allowed}. */
+    /** The node at {@code path}: {@code 404 not_found} if there is none, {@code 403 not_allowed} if it isn't remote-visible. */
+    public Result node(String path) {
+        return resolve(path);
+    }
+
     private Result resolve(String path) {
         Optional<Node> node = find(path);
         if (node.isEmpty()) return Result.fail(404, "not_found");

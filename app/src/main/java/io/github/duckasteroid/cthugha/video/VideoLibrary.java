@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Random;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -247,6 +248,48 @@ public class VideoLibrary {
         }
         return thumb;
     }
+
+    /**
+     * Decodes one frame at each of the times {@code timesForLength} picks (seconds from the
+     * start, given the video's length in seconds, 0 if unknown), each scaled to at most
+     * {@code maxDim} on its long edge, with one decoder seeking from one to the next. A time the
+     * decoder can't produce a frame for gives the last frame decoded before it (or fails if there
+     * is none yet).
+     */
+    public Frames frames(VideoEntry entry, Function<Double, List<Double>> timesForLength, int maxDim)
+            throws IOException {
+        Path video = pathOf(entry);
+        FFmpegFrameGrabber grabber = new FFmpegFrameGrabber(video.toFile());
+        grabber.setPixelFormat(avutil.AV_PIX_FMT_RGBA);
+        List<BufferedImage> out = new ArrayList<>();
+        try {
+            grabber.start();
+            long lengthUs = grabber.getLengthInTime();
+            List<Double> seconds = timesForLength.apply(lengthUs > 0 ? lengthUs / 1e6 : 0.0);
+            BufferedImage last = null;
+            for (double t : seconds) {
+                grabber.setTimestamp(Math.max(0, Math.round(t * 1_000_000)));
+                Frame frame = grabber.grabImage();
+                if (frame == null) frame = grabber.grabImage();
+                if (frame != null) last = scale(toBufferedImage(frame), maxDim);
+                if (last == null) throw new IOException("No frame decoded at " + t + " s: " + video);
+                out.add(last);
+            }
+            return new Frames(seconds, out);
+        } catch (FrameGrabber.Exception e) {
+            throw new IOException("Failed to decode frames of " + video, e);
+        } finally {
+            try {
+                grabber.stop();
+                grabber.release();
+            } catch (FrameGrabber.Exception e) {
+                LOG.warn("Error closing frame grabber for {}", video, e);
+            }
+        }
+    }
+
+    /** Frames decoded by {@link #frames}: the times they were taken at (seconds) and the images. */
+    public record Frames(List<Double> seconds, List<BufferedImage> images) {}
 
     private static void generateThumbnail(Path video, Path out, int maxDim) throws IOException {
         FFmpegFrameGrabber grabber = new FFmpegFrameGrabber(video.toFile());
